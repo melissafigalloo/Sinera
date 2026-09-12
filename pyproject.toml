@@ -7,7 +7,16 @@ authors = [
     { name = "Melissa Figallo", email = "mfigallocds@gmail.com" }
 ]
 requires-python = ">=3.11"
-dependencies = []
+dependencies = [
+    "duckdb>=1.5.5",
+    "numpy>=2.4.6",
+    "pandas>=3.0.5",
+    "pyarrow>=25.0.1",
+    "pydantic>=2.13.5",
+    "scikit-learn>=1.9.1",
+    "scipy>=1.17.1",
+    "streamlit>=1.63.0",
+]
 
 [project.scripts]
 sinera = "sinera:main"
