@@ -71,6 +71,8 @@ export default defineSchema({
     region,
     channel,
     status: customerStatus,
+    /** Epoch-ms acquisition timestamp (maps to domain Customer.createdAt). */
+    createdAt: v.number(),
   })
     .index("by_segment_and_region", ["segment", "region"])
     .index("by_status", ["status"])
@@ -105,6 +107,8 @@ export default defineSchema({
     discount: v.number(),
     tax: v.number(),
     total: v.number(),
+    /** Epoch-ms order timestamp (maps to domain Order.createdAt). */
+    createdAt: v.number(),
   })
     .index("by_customerId", ["customerId"])
     .index("by_status", ["status"])
