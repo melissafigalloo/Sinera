@@ -1,0 +1,178 @@
+import { defineSchema, defineTable } from "convex/server";
+import { v } from "convex/values";
+
+/**
+ * Business dimension validators, aligned with the SINERA domain model in
+ * src/domain/business.ts.
+ */
+
+const region = v.union(
+  v.literal("north-america"),
+  v.literal("europe"),
+  v.literal("asia-pacific"),
+  v.literal("latin-america"),
+  v.literal("middle-east-africa"),
+);
+
+const channel = v.union(
+  v.literal("direct"),
+  v.literal("retail"),
+  v.literal("wholesale"),
+  v.literal("partner"),
+  v.literal("online"),
+  v.literal("marketplace"),
+);
+
+const category = v.union(
+  v.literal("software-subscription"),
+  v.literal("hardware"),
+  v.literal("consumables"),
+  v.literal("services"),
+  v.literal("premium"),
+);
+
+const customerSegment = v.union(
+  v.literal("enterprise"),
+  v.literal("mid-market"),
+  v.literal("smb"),
+  v.literal("startup"),
+  v.literal("individual"),
+);
+
+const customerStatus = v.union(
+  v.literal("active"),
+  v.literal("churned"),
+  v.literal("prospective"),
+  v.literal("onboarding"),
+);
+
+/** Lifecycle state of an order, used for revenue recognition basis. */
+const orderStatus = v.union(
+  v.literal("placed"),
+  v.literal("fulfilled"),
+  v.literal("refunded"),
+  v.literal("cancelled"),
+);
+
+/**
+ * Timestamps are stored as epoch milliseconds (v.number()), matching
+ * Convex's built-in _creationTime convention. The ISO 8601 strings in the
+ * domain model map to these numeric values.
+ */
+
+export default defineSchema({
+  /**
+   * Customer accounts. Customer count and churn rate derive from the
+   * status and segment/region/channel dimensions.
+   */
+  customers: defineTable({
+    name: v.string(),
+    segment: customerSegment,
+    region,
+    channel,
+    status: customerStatus,
+  })
+    .index("by_segment_and_region", ["segment", "region"])
+    .index("by_status", ["status"])
+    .index("by_region", ["region"])
+    .index("by_channel", ["channel"]),
+
+  /**
+   * Products. listPrice and unitCost enable gross margin and margin percent.
+   */
+  products: defineTable({
+    sku: v.string(),
+    name: v.string(),
+    category,
+    listPrice: v.number(),
+    unitCost: v.number(),
+    currency: v.string(),
+  })
+    .index("by_category", ["category"])
+    .index("by_sku", ["sku"]),
+
+  /**
+   * Orders. Revenue, order count, and AOV derive from the total field,
+   * sliced by region, channel, status, and time. References the customer.
+   */
+  orders: defineTable({
+    customerId: v.id("customers"),
+    status: orderStatus,
+    region,
+    channel,
+    currency: v.string(),
+    subtotal: v.number(),
+    discount: v.number(),
+    tax: v.number(),
+    total: v.number(),
+  })
+    .index("by_customerId", ["customerId"])
+    .index("by_status", ["status"])
+    .index("by_region", ["region"])
+    .index("by_channel", ["channel"]),
+
+  /**
+   * Line items, kept in their own table to avoid unbounded arrays on the
+   * order document. Units sold and per-product revenue/margin derive here.
+   */
+  orderItems: defineTable({
+    orderId: v.id("orders"),
+    productId: v.id("products"),
+    quantity: v.number(),
+    unitPrice: v.number(),
+    lineTotal: v.number(),
+  })
+    .index("by_orderId", ["orderId"])
+    .index("by_productId", ["productId"]),
+
+  /**
+   * Stock positions per product and region. Inventory availability and
+   * stockout rate derive from onHandQuantity relative to reorderPoint.
+   */
+  inventory: defineTable({
+    productId: v.id("products"),
+    region,
+    onHandQuantity: v.number(),
+    reorderPoint: v.number(),
+    safetyStock: v.number(),
+    lastUpdatedAt: v.number(),
+  }).index("by_productId_and_region", ["productId", "region"]),
+
+  /**
+   * Prices for a product across dimension combinations. effectiveFrom marks
+   * the start; an absent effectiveTo means the price is currently active.
+   */
+  pricing: defineTable({
+    productId: v.id("products"),
+    region,
+    channel,
+    segment: customerSegment,
+    listPrice: v.number(),
+    effectivePrice: v.number(),
+    currency: v.string(),
+    effectiveFrom: v.number(),
+    effectiveTo: v.optional(v.number()),
+  })
+    .index("by_productId", ["productId"])
+    .index("by_region", ["region"]),
+
+  /**
+   * Marketing campaigns and their performance. Supports acquisition and
+   * channel effectiveness analysis.
+   */
+  marketing: defineTable({
+    name: v.string(),
+    campaignName: v.string(),
+    channel,
+    targetSegment: customerSegment,
+    spend: v.number(),
+    impressions: v.number(),
+    clicks: v.number(),
+    conversions: v.number(),
+    currency: v.string(),
+    startedAt: v.number(),
+    endedAt: v.optional(v.number()),
+  })
+    .index("by_channel", ["channel"])
+    .index("by_targetSegment", ["targetSegment"]),
+});
