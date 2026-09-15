@@ -6,7 +6,7 @@ import { v } from "convex/values";
  * src/domain/business.ts.
  */
 
-const region = v.union(
+export const region = v.union(
   v.literal("north-america"),
   v.literal("europe"),
   v.literal("asia-pacific"),
@@ -14,7 +14,7 @@ const region = v.union(
   v.literal("middle-east-africa"),
 );
 
-const channel = v.union(
+export const channel = v.union(
   v.literal("direct"),
   v.literal("retail"),
   v.literal("wholesale"),
@@ -23,7 +23,7 @@ const channel = v.union(
   v.literal("marketplace"),
 );
 
-const category = v.union(
+export const category = v.union(
   v.literal("software-subscription"),
   v.literal("hardware"),
   v.literal("consumables"),
@@ -31,7 +31,7 @@ const category = v.union(
   v.literal("premium"),
 );
 
-const customerSegment = v.union(
+export const customerSegment = v.union(
   v.literal("enterprise"),
   v.literal("mid-market"),
   v.literal("smb"),

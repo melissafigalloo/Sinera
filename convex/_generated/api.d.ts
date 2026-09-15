@@ -8,6 +8,7 @@
  * @module
  */
 
+import type * as analytics_coreMetrics from "../analytics/coreMetrics.js";
 import type * as health from "../health.js";
 import type * as seed from "../seed.js";
 
@@ -18,6 +19,7 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  "analytics/coreMetrics": typeof analytics_coreMetrics;
   health: typeof health;
   seed: typeof seed;
 }>;
