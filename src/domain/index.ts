@@ -8,3 +8,4 @@
 export * from "./business.js";
 export * from "./metrics.js";
 export * from "./scenarios.js";
+export * from "./simulation.js";
