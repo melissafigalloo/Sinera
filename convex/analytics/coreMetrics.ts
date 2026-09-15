@@ -72,8 +72,15 @@ function monthLabel(epochMs: number): string {
   return `${year}-${month}`;
 }
 
+/** True when [start, end) spans exactly one calendar month (UTC). */
+function isExactMonthRange(start: number, end: number): boolean {
+  const date = new Date(start);
+  return end === Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1);
+}
+
 function formatPeriod(start: number | null, end: number | null): string {
   if (start !== null && end !== null) {
+    if (isExactMonthRange(start, end)) return monthLabel(start);
     const from = monthLabel(start);
     const to = monthLabel(end);
     return from === to ? from : `${from} to ${to}`;

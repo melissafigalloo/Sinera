@@ -33,6 +33,7 @@ import {
   type SimulationDrivers,
   type SimulationSpec,
 } from "../../src/domain/simulation.js";
+import { latestOrderMonth } from "../analytics/period";
 
 const timeUnitValidator = v.union(
   v.literal("days"),
@@ -76,23 +77,6 @@ interface BaselineScope {
   channel?: Channel;
   category?: Category;
   segment?: CustomerSegment;
-}
-
-/** Latest month of order activity in the data, or null when there are none. */
-async function latestOrderMonth(
-  ctx: QueryCtx,
-): Promise<{ periodStart: number; periodEnd: number } | null> {
-  const orders = await ctx.db.query("orders").collect();
-  let latestTs = 0;
-  for (const order of orders) {
-    if (order.createdAt > latestTs) latestTs = order.createdAt;
-  }
-  if (latestTs === 0) return null;
-  const date = new Date(latestTs);
-  return {
-    periodStart: Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1),
-    periodEnd: Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1),
-  };
 }
 
 /**

@@ -9,6 +9,8 @@
  */
 
 import type * as analytics_coreMetrics from "../analytics/coreMetrics.js";
+import type * as analytics_period from "../analytics/period.js";
+import type * as analytics_state from "../analytics/state.js";
 import type * as health from "../health.js";
 import type * as seed from "../seed.js";
 import type * as simulation_runSimulation from "../simulation/runSimulation.js";
@@ -21,6 +23,8 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   "analytics/coreMetrics": typeof analytics_coreMetrics;
+  "analytics/period": typeof analytics_period;
+  "analytics/state": typeof analytics_state;
   health: typeof health;
   seed: typeof seed;
   "simulation/runSimulation": typeof simulation_runSimulation;
