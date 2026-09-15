@@ -27,6 +27,12 @@ export function monthLabel(epochMs: number): string {
   return `${year}-${month}`;
 }
 
+/** Add `months` months to an epoch-ms timestamp, returning the first day of the resulting month (UTC). */
+export function addMonths(epochMs: number, months: number): number {
+  const date = new Date(epochMs);
+  return Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + months, 1);
+}
+
 /**
  * Resolve the latest month of order activity, or null when there are no
  * orders. Deterministic: derived purely from orders.createdAt.
