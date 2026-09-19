@@ -62,7 +62,7 @@ function mulberry32(seed: number): () => number {
   };
 }
 
-const rand = mulberry32(FIXED_SEED);
+let rand = mulberry32(FIXED_SEED);
 
 function randInt(min: number, max: number): number {
   return min + Math.floor(rand() * (max - min + 1));
@@ -390,6 +390,11 @@ function round2(value: number): number {
 export const seed = mutation({
   args: {},
   handler: async (ctx) => {
+    // Reset the PRNG to the fixed seed on every invocation so re-running the
+    // seed (e.g. across convex-test instances in one process) always produces
+    // identical data.
+    rand = mulberry32(FIXED_SEED);
+
     // Idempotency safeguard: skip if data already exists.
     const existing = await ctx.db.query("customers").first();
     if (existing) {

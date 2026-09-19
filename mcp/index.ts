@@ -163,6 +163,135 @@ const signalsOutputSchema = z.object({
 
 type SignalAnalysisOutput = z.infer<typeof signalsOutputSchema>;
 
+const fingerprintKeySchema = z.enum([
+  "price-change",
+  "inventory-shortage",
+  "churn-cohort",
+  "demand-decline",
+  "mix-shift",
+  "scope-artifact",
+]);
+
+const severitySchema = z.enum(["low", "medium", "high"]);
+const informationClassSchema = z.enum([
+  "observed",
+  "inferred",
+  "assumed",
+  "simulated",
+  "recommended",
+]);
+
+const driverContributionSchema = z.object({
+  label: z.string(),
+  contribution: z.number(),
+  share: z.number(),
+});
+
+const decompositionFactorSchema = z.object({
+  label: z.string(),
+  currentValue: z.number(),
+  previousValue: z.number().nullable(),
+  change: z.number().nullable(),
+  unit: z.enum(["currency", "count", "units", "ratio", "percentage", "rate"]),
+  informationClass: informationClassSchema,
+});
+
+const decompositionSchema = z.object({
+  metricKey: z.string(),
+  formula: z.string(),
+  currentPeriod: z.string(),
+  previousPeriod: z.string().nullable(),
+  currentValue: z.number(),
+  previousValue: z.number().nullable(),
+  change: z.number(),
+  percentChange: z.number().nullable(),
+  factors: z.array(decompositionFactorSchema),
+  drivers: z.array(driverContributionSchema).nullable(),
+});
+
+const evidenceSliceSchema = z.object({
+  scope: z.object({
+    region: z.string().nullable(),
+    channel: z.string().nullable(),
+    category: z.string().nullable(),
+    segment: z.string().nullable(),
+  }),
+  metrics: businessStateOutputSchema.shape.metrics,
+});
+
+const seriesEntrySchema = z.object({
+  period: z.string(),
+  metrics: businessStateOutputSchema.shape.metrics,
+});
+
+const fingerprintSchema = z.object({
+  fingerprintKey: fingerprintKeySchema,
+  detected: z.boolean(),
+  strength: z.number(),
+  label: z.string(),
+  description: z.string(),
+  informationClass: informationClassSchema,
+  source: z.string(),
+  details: z.record(z.string(), z.union([z.number(), z.string(), z.boolean(), z.null()])),
+});
+
+const hypothesisSchema = z.object({
+  hypothesisId: z.string(),
+  title: z.string(),
+  description: z.string(),
+  support: severitySchema,
+  supportingFingerprints: z.array(fingerprintKeySchema),
+  refutingFingerprints: z.array(fingerprintKeySchema),
+  informationClass: z.literal("inferred"),
+});
+
+const investigationPolicySchema = z.object({
+  priceChangePercent: z.number(),
+  shortageCancellationShare: z.number(),
+  shortageCancellationRatio: z.number(),
+  lowAvailabilityShare: z.number(),
+  churnCohortMinCount: z.number(),
+  churnCohortRatio: z.number(),
+  demandDeclineRatio: z.number(),
+  basketShrinkRatio: z.number(),
+  mixShiftPoints: z.number(),
+  informationClass: z.literal("assumed"),
+});
+
+const investigationReportSchema = z.object({
+  period: z.object({
+    label: z.string(),
+    periodStart: z.number().nullable(),
+    periodEnd: z.number().nullable(),
+  }),
+  scope: z.object({
+    region: z.string().nullable(),
+    channel: z.string().nullable(),
+    category: z.string().nullable(),
+    segment: z.string().nullable(),
+  }),
+  freshness: z.object({
+    lastOrderTimestamp: z.number().nullable(),
+    dataThroughMonth: z.string().nullable(),
+  }),
+  signal: signalSchema.nullable(),
+  evidence: z.object({
+    decomposition: decompositionSchema.nullable(),
+    slices: z.array(evidenceSliceSchema),
+    series: z.array(seriesEntrySchema),
+    fingerprints: z.array(fingerprintSchema),
+  }),
+  hypotheses: z.array(hypothesisSchema),
+  policy: investigationPolicySchema,
+  summary: z.string(),
+  causalityNote: z.string(),
+});
+
+type InvestigationReport = z.infer<typeof investigationReportSchema>;
+
+/** Arguments accepted by the investigate_business_signal tool. */
+type InvestigationArgs = SignalAnalysisArgs & { signalMetricKey: string };
+
 /**
  * Typed reference to the deployed read-only Convex query. The reference is a
  * plain function name string, so the MCP server is decoupled from the local
@@ -183,6 +312,16 @@ const getSignalsRef = makeFunctionReference<
   SignalAnalysisArgs,
   SignalAnalysisOutput
 >("analytics/signals:getSignals");
+
+/**
+ * Typed reference to the deployed read-only investigation query. Same
+ * decoupling as the other refs: a plain function name string.
+ */
+const investigateSignalRef = makeFunctionReference<
+  "query",
+  InvestigationArgs,
+  InvestigationReport
+>("analytics/investigation:investigateSignal");
 
 const convexUrl = process.env.CONVEX_URL ?? process.env.NEXT_PUBLIC_CONVEX_URL;
 
@@ -206,6 +345,24 @@ function formatSummary(state: BusinessStateOutput): string {
       ? `Data through: ${state.freshness.dataThroughMonth}`
       : "Data: none",
   ].join("\n");
+}
+
+function formatInvestigation(report: InvestigationReport): string {
+  const lines = [report.summary];
+  for (const hypothesis of report.hypotheses) {
+    lines.push(`- [${hypothesis.support}] ${hypothesis.title}: ${hypothesis.description}`);
+  }
+  const detected = report.evidence.fingerprints.filter((f) => f.detected);
+  if (detected.length > 0) {
+    lines.push(
+      "Evidence: " +
+        detected
+          .map((f) => `${f.fingerprintKey} (strength ${f.strength.toFixed(2)}, ${f.informationClass})`)
+          .join(", "),
+    );
+  }
+  lines.push(report.causalityNote);
+  return lines.join("\n");
 }
 
 serveStdio(() => {
@@ -365,6 +522,97 @@ serveStdio(() => {
             {
               type: "text",
               text: `SINERA MCP: failed to detect signals: ${
+                error instanceof Error ? error.message : String(error)
+              }`,
+            },
+          ],
+          isError: true,
+        };
+      } finally {
+        await client.close();
+      }
+    },
+  );
+
+  server.registerTool(
+    "investigate_business_signal",
+    {
+      title: "Investigate a SINERA Business Signal",
+      description:
+        "Explains why a detected SINERA business signal is occurring. Deterministically " +
+        "re-anchors the signal (same detection as detect_business_signals), gathers an " +
+        "evidence package (metric decomposition, dimension slices, the lookback series, and " +
+        "source-table fingerprints: price steps, inventory availability, cancellations, churn " +
+        "cohorts, basket/demand, product mix) and returns ranked hypotheses. Observed evidence " +
+        "and inferred explanations are structurally separated and every claim carries an " +
+        "information class. Read-only and deterministic.",
+      inputSchema: z.object({
+        signalMetricKey: z
+          .string()
+          .describe(
+            "Key of the core metric whose signal to explain (revenue, orders, unitsSold, averageOrderValue, grossMargin, grossMarginPercent, customerCount, churnRate, inventoryAvailability, stockoutRate).",
+          ),
+        periodStart: z
+          .number()
+          .int()
+          .optional()
+          .describe(
+            "Inclusive start of the base (latest) reporting period in epoch milliseconds. Defaults to the latest month of data.",
+          ),
+        periodEnd: z
+          .number()
+          .int()
+          .optional()
+          .describe("Exclusive end of the base (latest) reporting period in epoch milliseconds."),
+        region: z.enum(REGIONS).optional().describe("Filter by geographic region."),
+        channel: z.enum(CHANNELS).optional().describe("Filter by sales channel."),
+        category: z.enum(CATEGORIES).optional().describe("Filter by product category."),
+        segment: z.enum(SEGMENTS).optional().describe("Filter by customer segment."),
+        lookbackPeriods: z
+          .number()
+          .int()
+          .min(1)
+          .max(12)
+          .optional()
+          .describe("Number of prior periods the signal detector compares against. Defaults to 6."),
+      }),
+      outputSchema: investigationReportSchema,
+      annotations: { readOnlyHint: true },
+    },
+    async (input) => {
+      if (convexUrl === undefined) {
+        return {
+          content: [
+            {
+              type: "text",
+              text: "SINERA MCP: CONVEX_URL is not configured.",
+            },
+          ],
+          isError: true,
+        };
+      }
+      const client = new ConvexClient(convexUrl);
+      try {
+        const queryArgs: InvestigationArgs = { signalMetricKey: input.signalMetricKey };
+        if (input.periodStart !== undefined) queryArgs.periodStart = input.periodStart;
+        if (input.periodEnd !== undefined) queryArgs.periodEnd = input.periodEnd;
+        if (input.region !== undefined) queryArgs.region = input.region;
+        if (input.channel !== undefined) queryArgs.channel = input.channel;
+        if (input.category !== undefined) queryArgs.category = input.category;
+        if (input.segment !== undefined) queryArgs.segment = input.segment;
+        if (input.lookbackPeriods !== undefined) queryArgs.lookbackPeriods = input.lookbackPeriods;
+
+        const report = await client.query(investigateSignalRef, queryArgs);
+        return {
+          content: [{ type: "text", text: formatInvestigation(report) }],
+          structuredContent: report,
+        };
+      } catch (error) {
+        return {
+          content: [
+            {
+              type: "text",
+              text: `SINERA MCP: failed to investigate signal: ${
                 error instanceof Error ? error.message : String(error)
               }`,
             },

@@ -4,7 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "test": "vitest run",
     "dev": "next dev",
     "mcp": "node --env-file-if-exists=.env.local mcp/index.ts"
   },
@@ -21,9 +21,13 @@
   "packageManager": "pnpm@12.4.1",
   "type": "module",
   "devDependencies": {
+    "@edge-runtime/vm": "^5.0.0",
     "@types/node": "^26.5.1",
     "@types/react": "19.3.0",
-    "typescript": "^7.0.2"
+    "convex-test": "^0.0.59",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.0",
+    "vitest": "^5.0.1"
   },
   "dependencies": {
     "@modelcontextprotocol/client": "^2.0.0",
