@@ -2,29 +2,21 @@
  * Deterministic simulation engine for SINERA (Convex layer).
  *
  * Read-only queries that wire the observed baseline (from the metrics layer)
- * into the pure, deterministic projection model in src/domain/simulation.ts.
+ * into the pure, deterministic projection model in src/domain/simulation.
  * No wall clock is read and no values are fabricated: baseline defaults to the
  * latest month of order activity, and every simulated value is labeled with
  * informationClass "simulated".
  */
 
 import { query } from "../_generated/server";
-import { api } from "../_generated/api";
 import { v } from "convex/values";
-import type { QueryCtx } from "../_generated/server";
 import {
   channel as channelValidator,
   category as categoryValidator,
   customerSegment as customerSegmentValidator,
   region as regionValidator,
 } from "../schema";
-import type {
-  Category,
-  Channel,
-  CustomerSegment,
-  Region,
-} from "../../src/domain/business.js";
-import type { CoreMetrics } from "../../src/domain/metrics.js";
+import { loadBaseline } from "./baseline";
 import {
   computeSensitivity,
   mergeSimulationDrivers,
@@ -32,8 +24,7 @@ import {
   type SensitivityDriver,
   type SimulationDrivers,
   type SimulationSpec,
-} from "../../src/domain/simulation.js";
-import { latestOrderMonth } from "../analytics/period";
+} from "../../src/domain/simulation/index.js";
 
 const timeUnitValidator = v.union(
   v.literal("days"),
@@ -68,52 +59,6 @@ const sensitivityPerturbationsValidator = v.object({
   stockoutRateDelta: v.optional(v.number()),
   availabilityDelta: v.optional(v.number()),
 });
-
-/** Dimension and period scope used to establish the observed baseline. */
-interface BaselineScope {
-  periodStart?: number;
-  periodEnd?: number;
-  region?: Region;
-  channel?: Channel;
-  category?: Category;
-  segment?: CustomerSegment;
-}
-
-/**
- * Resolve the baseline scope: an explicitly provided period is used as given;
- * otherwise both bounds default to the latest month of order activity.
- */
-async function loadBaseline(
-  ctx: QueryCtx,
-  scope: BaselineScope,
-): Promise<{ metrics: CoreMetrics; periodEnd: number | null }> {
-  const latest = await latestOrderMonth(ctx);
-  const hasExplicitPeriod =
-    scope.periodStart !== undefined || scope.periodEnd !== undefined;
-  const periodStart = scope.periodStart ?? (hasExplicitPeriod ? null : (latest?.periodStart ?? null));
-  const periodEnd = scope.periodEnd ?? (hasExplicitPeriod ? null : (latest?.periodEnd ?? null));
-
-  const baselineArgs: {
-    periodStart?: number;
-    periodEnd?: number;
-    region?: Region;
-    channel?: Channel;
-    category?: Category;
-    segment?: CustomerSegment;
-  } = {};
-  if (periodStart !== null) baselineArgs.periodStart = periodStart;
-  if (periodEnd !== null) baselineArgs.periodEnd = periodEnd;
-  if (scope.region !== undefined) baselineArgs.region = scope.region;
-  if (scope.channel !== undefined) baselineArgs.channel = scope.channel;
-  if (scope.category !== undefined) baselineArgs.category = scope.category;
-  if (scope.segment !== undefined) baselineArgs.segment = scope.segment;
-
-  const baseline = await ctx.runQuery(
-    api.analytics.coreMetrics.getCoreMetrics,
-    baselineArgs,
-  );
-  return { metrics: baseline.metrics, periodEnd: baseline.periodEnd };
-}
 
 /**
  * Run a deterministic what-if projection.
@@ -181,4 +126,4 @@ export const runSensitivity = query({
 });
 
 /** Re-export driver types for typed clients. */
-export type { SimulationDrivers, SensitivityDriver } from "../../src/domain/simulation.js";
+export type { SimulationDrivers, SensitivityDriver } from "../../src/domain/simulation/index.js";

@@ -34,19 +34,36 @@ export interface Constraint {
   description: string;
   /** Optional numeric bound associated with the constraint. */
   bound?: number;
+  /**
+   * Optional metric the bound applies to (e.g. "orders" for capacity,
+   * "stockoutRate" or "inventoryAvailability" for supply). When absent, a
+   * deterministic default per kind is used.
+   */
+  metricKey?: MetricKey;
+  /**
+   * Optional free-form parameter used by the evaluator (e.g. "orders" for
+   * capacity, "months" for time). Surfaced in feasibility reports.
+   */
+  parameter?: string;
 }
 
 /** The state a scenario starts from. */
 export interface ScenarioBaseline {
   description: string;
-  metrics: CoreMetrics;
+  /**
+   * Observed baseline metrics. Optional at specification time: when absent,
+   * the analytics layer resolves them deterministically from source data so
+   * the LLM never supplies observed values.
+   */
+  metrics?: CoreMetrics;
 }
 
 /** The action or change a scenario evaluates. */
 export interface ScenarioIntervention {
   name: string;
   description: string;
-  parameters: Record<string, string | number | boolean>;
+  /** Deterministic driver parameters; null values express "uncapped". */
+  parameters: Record<string, string | number | boolean | null>;
   informationClass: InformationClass;
 }
 

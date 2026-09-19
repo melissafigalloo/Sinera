@@ -14,7 +14,9 @@ import type * as analytics_period from "../analytics/period.js";
 import type * as analytics_signals from "../analytics/signals.js";
 import type * as analytics_state from "../analytics/state.js";
 import type * as health from "../health.js";
+import type * as scenarios from "../scenarios.js";
 import type * as seed from "../seed.js";
+import type * as simulation_baseline from "../simulation/baseline.js";
 import type * as simulation_runSimulation from "../simulation/runSimulation.js";
 
 import type {
@@ -30,7 +32,9 @@ declare const fullApi: ApiFromModules<{
   "analytics/signals": typeof analytics_signals;
   "analytics/state": typeof analytics_state;
   health: typeof health;
+  scenarios: typeof scenarios;
   seed: typeof seed;
+  "simulation/baseline": typeof simulation_baseline;
   "simulation/runSimulation": typeof simulation_runSimulation;
 }>;
 

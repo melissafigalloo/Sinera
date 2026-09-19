@@ -292,6 +292,264 @@ type InvestigationReport = z.infer<typeof investigationReportSchema>;
 /** Arguments accepted by the investigate_business_signal tool. */
 type InvestigationArgs = SignalAnalysisArgs & { signalMetricKey: string };
 
+/* ------------------------------------------------------------------ */
+/* Scenario + simulation schemas                                       */
+/* ------------------------------------------------------------------ */
+
+const timeUnitSchema = z.enum(["days", "weeks", "months", "quarters", "years"]);
+
+const horizonSchema = z.object({
+  value: z.number(),
+  unit: timeUnitSchema,
+});
+
+const assumptionSchema = z.object({
+  id: z.string(),
+  statement: z.string(),
+  informationClass: informationClassSchema,
+  parameter: z.string().optional(),
+  value: z.union([z.string(), z.number()]).optional(),
+});
+
+const constraintSchema = z.object({
+  kind: z.enum(["capacity", "budget", "time", "policy", "supply", "other"]),
+  description: z.string(),
+  bound: z.number().optional(),
+  metricKey: z.string().optional(),
+  parameter: z.string().optional(),
+});
+
+const interventionSchema = z.object({
+  name: z.string(),
+  description: z.string(),
+  parameters: z.record(
+    z.string(),
+    z.union([z.string(), z.number(), z.boolean(), z.null()]),
+  ),
+  informationClass: informationClassSchema,
+});
+
+const targetSchema = z.object({
+  metricKey: z.string(),
+  value: z.number(),
+  unit: z.string(),
+  period: z.string(),
+  informationClass: informationClassSchema,
+});
+
+const scenarioRiskSchema = z.object({
+  id: z.string(),
+  description: z.string(),
+  metricKey: z.string(),
+  likelihood: severitySchema,
+  impact: severitySchema,
+  sensitivity: severitySchema,
+});
+
+const scenarioBaselineSchema = z.object({
+  description: z.string(),
+});
+
+const scenarioSchema = z.object({
+  name: z.string(),
+  baseline: scenarioBaselineSchema,
+  interventions: z.array(interventionSchema),
+  targets: z.array(targetSchema),
+  timeHorizon: horizonSchema,
+  assumptions: z.array(assumptionSchema),
+  constraints: z.array(constraintSchema),
+  successMetrics: z.array(z.string()),
+  riskMetrics: z.array(z.string()),
+  risks: z.array(scenarioRiskSchema),
+  validity: z.string(),
+});
+
+const sensitivityModeSchema = z.enum(["off", "top", "full"]);
+
+const simulationDriversSchema = z.object({
+  demandGrowthPerPeriod: z.number(),
+  aovGrowthPerPeriod: z.number(),
+  unitCostGrowthPerPeriod: z.number(),
+  churnRateDelta: z.number(),
+  newCustomersPerPeriod: z.number(),
+  stockoutRateDelta: z.number(),
+  availabilityDelta: z.number(),
+  maxOrdersPerPeriod: z.number().nullable(),
+});
+
+const simulatedMetricsSchema = businessStateOutputSchema.shape.metrics;
+
+const simulatedPeriodSchema = z.object({
+  period: z.string(),
+  index: z.number(),
+  metrics: simulatedMetricsSchema,
+});
+
+const simulationTotalsSchema = z.object({
+  revenue: z.number(),
+  grossMargin: z.number(),
+  unitsSold: z.number(),
+  orders: z.number(),
+  grossMarginPercent: z.number(),
+  finalCustomerCount: z.number(),
+  finalChurnRate: z.number(),
+  averageStockoutRate: z.number(),
+  averageAvailability: z.number(),
+});
+
+const simulationResultSchema = z.object({
+  baseline: simulatedMetricsSchema,
+  baselinePeriod: z.string(),
+  periods: z.array(simulatedPeriodSchema),
+  totals: simulationTotalsSchema,
+  assumptions: z.array(assumptionSchema),
+  validity: z.string(),
+  drivers: simulationDriversSchema,
+});
+
+const constraintStatusSchema = z.enum(["ok", "violated", "not-assessed"]);
+
+const constraintViolationSchema = z.object({
+  constraintIndex: z.number(),
+  kind: z.enum(["capacity", "budget", "time", "policy", "supply", "other"]),
+  description: z.string(),
+  status: constraintStatusSchema,
+  bound: z.number().nullable(),
+  observed: z.number().nullable(),
+  note: z.string().nullable(),
+});
+
+const feasibilityReportSchema = z.object({
+  feasible: z.boolean(),
+  violations: z.array(constraintViolationSchema),
+});
+
+const sensitivityDriverSchema = z.enum([
+  "demandGrowthPerPeriod",
+  "aovGrowthPerPeriod",
+  "unitCostGrowthPerPeriod",
+  "churnRateDelta",
+  "newCustomersPerPeriod",
+  "stockoutRateDelta",
+  "availabilityDelta",
+]);
+
+const sensitivityOutcomeSchema = z.object({
+  low: z.number(),
+  base: z.number(),
+  high: z.number(),
+});
+
+const sensitivityResultSchema = z.object({
+  driver: sensitivityDriverSchema,
+  perturbation: z.number(),
+  revenue: sensitivityOutcomeSchema,
+  grossMargin: sensitivityOutcomeSchema,
+  stockoutRate: sensitivityOutcomeSchema,
+  revenueSpread: z.number(),
+  grossMarginSpread: z.number(),
+});
+
+const sensitivitySummarySchema = z.object({
+  mode: sensitivityModeSchema,
+  baseline: z.object({
+    revenue: z.number(),
+    grossMargin: z.number(),
+    stockoutRate: z.number(),
+  }),
+  dominantByRevenue: z.array(sensitivityDriverSchema),
+  dominantByMargin: z.array(sensitivityDriverSchema),
+  top: z.array(sensitivityResultSchema),
+});
+
+const riskScoreSchema = z.object({
+  score: z.number(),
+  sensitivityRisk: z.number(),
+  constraintRisk: z.number(),
+  operationalRisk: z.number(),
+  informationClass: z.literal("inferred"),
+  source: z.string(),
+});
+
+const scenarioSimulationReportSchema = z.object({
+  scenario: z.object({
+    name: z.string(),
+    validity: z.string(),
+  }),
+  baseline: z.object({
+    periodLabel: z.string(),
+    metrics: simulatedMetricsSchema,
+  }),
+  simulation: simulationResultSchema,
+  feasibility: feasibilityReportSchema,
+  sensitivity: sensitivitySummarySchema.nullable(),
+  risk: riskScoreSchema.nullable(),
+  scenarioAssumptions: z.array(assumptionSchema),
+  unresolvedParameters: z.array(z.string()),
+});
+
+const scenarioImpactSchema = z.object({
+  scenarioId: z.string(),
+  name: z.string(),
+  revenueImpact: z.number(),
+  revenueImpactPercent: z.number().nullable(),
+  marginImpact: z.number(),
+  marginImpactPercent: z.number().nullable(),
+  grossMarginPercentDelta: z.number().nullable(),
+  riskScore: z.number().nullable(),
+  constraintViolations: z.number(),
+  feasible: z.boolean(),
+  operationalRisk: z.object({
+    averageStockoutRate: z.number(),
+    finalChurnRate: z.number(),
+    averageAvailability: z.number(),
+  }),
+  dominantDrivers: z.array(sensitivityDriverSchema),
+  orderingValue: z.number(),
+  rank: z.number(),
+});
+
+const scenarioComparisonReportSchema = z.object({
+  baseCase: z.object({
+    name: z.string(),
+    simulation: simulationResultSchema,
+    risk: riskScoreSchema.nullable(),
+    sensitivity: sensitivitySummarySchema.nullable(),
+  }),
+  orderingMetricKey: z.string(),
+  scenarios: z.array(scenarioImpactSchema),
+  summary: z.string(),
+});
+
+type ScenarioInput = z.infer<typeof scenarioSchema>;
+type ScenarioSimulationOutput = z.infer<typeof scenarioSimulationReportSchema>;
+type ScenarioComparisonOutput = z.infer<typeof scenarioComparisonReportSchema>;
+
+/** Arguments accepted by the simulate_scenario tool. */
+type SimulateScenarioArgs = {
+  scenario: ScenarioInput;
+  sensitivityMode?: "off" | "top" | "full";
+  periodStart?: number;
+  periodEnd?: number;
+  region?: Region;
+  channel?: Channel;
+  category?: Category;
+  segment?: Segment;
+};
+
+/** Arguments accepted by the compare_scenarios tool. */
+type CompareScenariosArgs = {
+  scenarios: ScenarioInput[];
+  orderingMetricKey?: string;
+  sensitivityMode?: "off" | "top" | "full";
+  periodStart?: number;
+  periodEnd?: number;
+  region?: Region;
+  channel?: Channel;
+  category?: Category;
+  segment?: Segment;
+};
+
 /**
  * Typed reference to the deployed read-only Convex query. The reference is a
  * plain function name string, so the MCP server is decoupled from the local
@@ -322,6 +580,22 @@ const investigateSignalRef = makeFunctionReference<
   InvestigationArgs,
   InvestigationReport
 >("analytics/investigation:investigateSignal");
+
+/**
+ * Typed references to the deployed read-only scenario queries. Plain function
+ * name strings, decoupled from local generated code.
+ */
+const simulateScenarioRef = makeFunctionReference<
+  "query",
+  SimulateScenarioArgs,
+  ScenarioSimulationOutput
+>("scenarios:simulateScenario");
+
+const compareScenariosRef = makeFunctionReference<
+  "query",
+  CompareScenariosArgs,
+  ScenarioComparisonOutput
+>("scenarios:compareScenariosQuery");
 
 const convexUrl = process.env.CONVEX_URL ?? process.env.NEXT_PUBLIC_CONVEX_URL;
 
@@ -362,6 +636,52 @@ function formatInvestigation(report: InvestigationReport): string {
     );
   }
   lines.push(report.causalityNote);
+  return lines.join("\n");
+}
+
+function formatSimulation(report: ScenarioSimulationOutput): string {
+  const totals = report.simulation.totals;
+  const violated = report.feasibility.violations.filter(
+    (v) => v.status === "violated",
+  ).length;
+  const lines = [
+    `Scenario "${report.scenario.name}" — baseline ${report.baseline.periodLabel}`,
+    `Horizon revenue: ${round2(totals.revenue)} | gross margin: ${round2(totals.grossMargin)} (${round2(totals.grossMarginPercent)}%)`,
+    `Orders: ${totals.orders} | units: ${totals.unitsSold} | final customers: ${totals.finalCustomerCount}`,
+    `Churn: ${round2(totals.finalChurnRate)}% | stockout: ${round2(totals.averageStockoutRate)}% | availability: ${round2(totals.averageAvailability)}%`,
+    `Feasibility: ${report.feasibility.feasible ? "feasible" : "INFEASIBLE"} (${violated} constraint(s) violated)`,
+  ];
+  if (report.risk !== null) {
+    lines.push(`Risk score: ${report.risk.score} (inferred)`);
+  } else {
+    lines.push("Risk score: not computed (sensitivity off)");
+  }
+  if (report.sensitivity !== null && report.sensitivity.dominantByRevenue.length > 0) {
+    lines.push(
+      `Dominant revenue drivers: ${report.sensitivity.dominantByRevenue.join(", ")}`,
+    );
+  }
+  if (report.unresolvedParameters.length > 0) {
+    lines.push(`Unmapped parameters: ${report.unresolvedParameters.join(", ")}`);
+  }
+  return lines.join("\n");
+}
+
+function formatComparison(report: ScenarioComparisonOutput): string {
+  const base = report.baseCase.simulation.totals;
+  const lines = [
+    report.summary,
+    `Base case revenue: ${round2(base.revenue)} | margin: ${round2(base.grossMargin)}`,
+  ];
+  for (const scenario of report.scenarios) {
+    const sign = scenario.revenueImpact >= 0 ? "+" : "";
+    lines.push(
+      `#${scenario.rank} ${scenario.name}: revenue ${sign}${round2(scenario.revenueImpact)} ` +
+        `(${scenario.revenueImpactPercent !== null ? sign + scenario.revenueImpactPercent.toFixed(1) : "n/a"}%), ` +
+        `margin ${sign}${round2(scenario.marginImpact)}, risk ${scenario.riskScore ?? "n/a"}, ` +
+        `${scenario.feasible ? "feasible" : "INFEASIBLE"}`,
+    );
+  }
   return lines.join("\n");
 }
 
@@ -613,6 +933,140 @@ serveStdio(() => {
             {
               type: "text",
               text: `SINERA MCP: failed to investigate signal: ${
+                error instanceof Error ? error.message : String(error)
+              }`,
+            },
+          ],
+          isError: true,
+        };
+      } finally {
+        await client.close();
+      }
+    },
+  );
+
+  server.registerTool(
+    "simulate_scenario",
+    {
+      title: "Simulate a SINERA Business Scenario",
+      description:
+        "Runs one what-if scenario against the observed baseline. Validates the scenario " +
+        "(invalid scenarios are rejected), resolves the observed baseline from the analytics " +
+        "layer, maps intervention parameters deterministically onto simulation drivers, and " +
+        "projects the core metrics forward. Returns the simulated horizon, a feasibility " +
+        "report (constraints evaluated when supported; unevaluable ones marked assumed/not " +
+        "assessed), an optional sensitivity summary (top-N by default, full on request), and " +
+        "an inferred risk score. Simulated values are never labeled observed. Read-only and " +
+        "deterministic.",
+      inputSchema: z.object({
+        scenario: scenarioSchema,
+        sensitivityMode: sensitivityModeSchema.optional().describe("top (default), full, or off."),
+        periodStart: z.number().int().optional().describe("Inclusive start of the baseline reporting period (epoch ms). Defaults to the latest month of data."),
+        periodEnd: z.number().int().optional().describe("Exclusive end of the baseline reporting period (epoch ms)."),
+        region: z.enum(REGIONS).optional().describe("Filter baseline by geographic region."),
+        channel: z.enum(CHANNELS).optional().describe("Filter baseline by sales channel."),
+        category: z.enum(CATEGORIES).optional().describe("Filter baseline by product category."),
+        segment: z.enum(SEGMENTS).optional().describe("Filter baseline by customer segment."),
+      }),
+      outputSchema: scenarioSimulationReportSchema,
+      annotations: { readOnlyHint: true },
+    },
+    async (input) => {
+      if (convexUrl === undefined) {
+        return {
+          content: [{ type: "text", text: "SINERA MCP: CONVEX_URL is not configured." }],
+          isError: true,
+        };
+      }
+      const client = new ConvexClient(convexUrl);
+      try {
+        const queryArgs: SimulateScenarioArgs = { scenario: input.scenario };
+        if (input.sensitivityMode !== undefined) queryArgs.sensitivityMode = input.sensitivityMode;
+        if (input.periodStart !== undefined) queryArgs.periodStart = input.periodStart;
+        if (input.periodEnd !== undefined) queryArgs.periodEnd = input.periodEnd;
+        if (input.region !== undefined) queryArgs.region = input.region;
+        if (input.channel !== undefined) queryArgs.channel = input.channel;
+        if (input.category !== undefined) queryArgs.category = input.category;
+        if (input.segment !== undefined) queryArgs.segment = input.segment;
+
+        const report = await client.query(simulateScenarioRef, queryArgs);
+        return {
+          content: [{ type: "text", text: formatSimulation(report) }],
+          structuredContent: report,
+        };
+      } catch (error) {
+        return {
+          content: [
+            {
+              type: "text",
+              text: `SINERA MCP: failed to simulate scenario: ${
+                error instanceof Error ? error.message : String(error)
+              }`,
+            },
+          ],
+          isError: true,
+        };
+      } finally {
+        await client.close();
+      }
+    },
+  );
+
+  server.registerTool(
+    "compare_scenarios",
+    {
+      title: "Compare SINERA Business Scenarios",
+      description:
+        "Compares several what-if scenarios against the base case (the observed-baseline " +
+        "projection with default drivers). All scenarios must share the same time horizon. " +
+        "Each scenario is simulated deterministically; the comparison reports revenue and " +
+        "margin impact, operational risk, constraint violations, dominant sensitivity drivers, " +
+        "and ranking by an ordering metric (default revenue). Deltas and risk scores are " +
+        "labeled inferred. Read-only and deterministic.",
+      inputSchema: z.object({
+        scenarios: z.array(scenarioSchema).describe("At least one scenario; all must share the same time horizon."),
+        orderingMetricKey: z.string().optional().describe("Core metric used for ranking (default revenue)."),
+        sensitivityMode: sensitivityModeSchema.optional().describe("top (default), full, or off."),
+        periodStart: z.number().int().optional().describe("Inclusive start of the baseline reporting period (epoch ms)."),
+        periodEnd: z.number().int().optional().describe("Exclusive end of the baseline reporting period (epoch ms)."),
+        region: z.enum(REGIONS).optional().describe("Filter baseline by geographic region."),
+        channel: z.enum(CHANNELS).optional().describe("Filter baseline by sales channel."),
+        category: z.enum(CATEGORIES).optional().describe("Filter baseline by product category."),
+        segment: z.enum(SEGMENTS).optional().describe("Filter baseline by customer segment."),
+      }),
+      outputSchema: scenarioComparisonReportSchema,
+      annotations: { readOnlyHint: true },
+    },
+    async (input) => {
+      if (convexUrl === undefined) {
+        return {
+          content: [{ type: "text", text: "SINERA MCP: CONVEX_URL is not configured." }],
+          isError: true,
+        };
+      }
+      const client = new ConvexClient(convexUrl);
+      try {
+        const queryArgs: CompareScenariosArgs = { scenarios: input.scenarios };
+        if (input.orderingMetricKey !== undefined) queryArgs.orderingMetricKey = input.orderingMetricKey;
+        if (input.sensitivityMode !== undefined) queryArgs.sensitivityMode = input.sensitivityMode;
+        if (input.periodStart !== undefined) queryArgs.periodStart = input.periodStart;
+        if (input.periodEnd !== undefined) queryArgs.periodEnd = input.periodEnd;
+        if (input.region !== undefined) queryArgs.region = input.region;
+        if (input.channel !== undefined) queryArgs.channel = input.channel;
+        if (input.category !== undefined) queryArgs.category = input.category;
+        if (input.segment !== undefined) queryArgs.segment = input.segment;
+
+        const report = await client.query(compareScenariosRef, queryArgs);
+        return {
+          content: [{ type: "text", text: formatComparison(report) }],
+          structuredContent: report,
+        };
+      } catch (error) {
+        return {
+          content: [
+            {
+              type: "text",
+              text: `SINERA MCP: failed to compare scenarios: ${
                 error instanceof Error ? error.message : String(error)
               }`,
             },

@@ -1,12 +1,13 @@
 /**
- * Deterministic simulation model for SINERA.
+ * Deterministic simulation engine for SINERA.
  *
- * Projects the canonical core business metrics forward from an observed
- * baseline using a closed-form, period-by-period driver model. The engine is
- * fully deterministic: given the same baseline and drivers it always produces
- * the same result, so every simulated value can be re-verified. All simulated
- * metrics carry informationClass "simulated" and every assumption is stated
- * explicitly, per the scenario-design governance.
+ * Orchestrates the per-period driver pipeline (demand, pricing, revenue,
+ * margin, inventory, churn) into a closed-form projection of the canonical
+ * core metrics from an observed baseline. The engine is fully deterministic:
+ * identical inputs always produce identical outputs, so every simulated value
+ * can be re-verified. All projected metrics carry informationClass
+ * "simulated" and every driver is surfaced as an explicit "assumed"
+ * assumption, per the scenario-design governance.
  *
  * The projection is a driver-based model, not a re-run of the order-level
  * generator: it starts from the metrics layer's observed baseline and applies
@@ -18,8 +19,24 @@ import type {
   InformationClass,
   MetricUnit,
   MetricValue,
-} from "./metrics.js";
-import type { Assumption, TimeHorizon, TimeUnit } from "./scenarios.js";
+} from "../metrics.js";
+import type {
+  Assumption,
+  ScenarioIntervention,
+  TimeHorizon,
+  TimeUnit,
+} from "../scenarios.js";
+import { demandFactorFor, applyDemand } from "./demand.js";
+import { aovFactorFor, applyPricing } from "./pricing.js";
+import { revenueFrom } from "./revenue.js";
+import {
+  cogsFrom,
+  grossMarginFrom,
+  grossMarginPercentFrom,
+  unitCostAfter,
+} from "./margin.js";
+import { availabilityAfter, stockoutAfter } from "./inventory.js";
+import { churnRateAfter, customerCountAfter } from "./churn.js";
 
 /** Drivers a sensitivity analysis can perturb (all except the capacity cap). */
 export type SensitivityDriver = Exclude<
@@ -110,41 +127,6 @@ export interface SimulationResult {
   drivers: SimulationDrivers;
 }
 
-/** Outcome metric value under low, base, and high driver settings. */
-export interface SensitivityOutcome {
-  low: number;
-  base: number;
-  high: number;
-}
-
-/** Sensitivity of the outcome metrics to one driver. */
-export interface SensitivityResult {
-  driver: SensitivityDriver;
-  /** Magnitude of the perturbation applied. */
-  perturbation: number;
-  revenue: SensitivityOutcome;
-  grossMargin: SensitivityOutcome;
-  stockoutRate: SensitivityOutcome;
-  /** |high - low| on horizon revenue. */
-  revenueSpread: number;
-  /** |high - low| on horizon gross margin. */
-  grossMarginSpread: number;
-}
-
-/** Sensitivity of outcome metrics to each driver. */
-export interface SensitivityReport {
-  baseline: {
-    revenue: number;
-    grossMargin: number;
-    stockoutRate: number;
-  };
-  results: SensitivityResult[];
-  /** Drivers ranked by |high - low| on revenue, most impactful first. */
-  dominantByRevenue: SensitivityDriver[];
-  /** Drivers ranked by |high - low| on gross margin, most impactful first. */
-  dominantByMargin: SensitivityDriver[];
-}
-
 /** Default (no-op) drivers. */
 export const DEFAULT_SIMULATION_DRIVERS: SimulationDrivers = {
   demandGrowthPerPeriod: 1,
@@ -155,20 +137,6 @@ export const DEFAULT_SIMULATION_DRIVERS: SimulationDrivers = {
   stockoutRateDelta: 0,
   availabilityDelta: 0,
   maxOrdersPerPeriod: null,
-};
-
-/** Default perturbation magnitude per driver for sensitivity analysis. */
-export const DEFAULT_SENSITIVITY_PERTURBATIONS: Record<
-  SensitivityDriver,
-  number
-> = {
-  demandGrowthPerPeriod: 0.05,
-  aovGrowthPerPeriod: 0.05,
-  unitCostGrowthPerPeriod: 0.05,
-  churnRateDelta: 5,
-  newCustomersPerPeriod: 20,
-  stockoutRateDelta: 5,
-  availabilityDelta: 5,
 };
 
 /** Merge caller-supplied drivers over the defaults. */
@@ -250,17 +218,9 @@ export function projectSimulation(
   const baseUnitCost =
     baseUnits > 0 ? (baseRevenue - baseGrossMargin) / baseUnits : 0;
 
-  const churnRate = clamp(baseChurnRate + drivers.churnRateDelta, 0, 100);
-  const stockoutRate = clamp(
-    baseStockoutRate + drivers.stockoutRateDelta,
-    0,
-    100,
-  );
-  const availability = clamp(
-    baseAvailability + drivers.availabilityDelta,
-    0,
-    100,
-  );
+  const churnRate = churnRateAfter(baseChurnRate, drivers.churnRateDelta);
+  const stockoutRate = stockoutAfter(baseStockoutRate, drivers.stockoutRateDelta);
+  const availability = availabilityAfter(baseAvailability, drivers.availabilityDelta);
 
   const demandGrowth = Math.max(0, drivers.demandGrowthPerPeriod);
   const aovGrowth = Math.max(0, drivers.aovGrowthPerPeriod);
@@ -270,30 +230,27 @@ export function projectSimulation(
   let customerCount = baseCustomerCount;
 
   for (let index = 1; index <= months; index++) {
-    const demandFactor = demandGrowth ** index;
-    const aovFactor = aovGrowth ** index;
+    const demandFactor = demandFactorFor(index, demandGrowth);
+    const aovFactor = aovFactorFor(index, aovGrowth);
     const costFactor = costGrowth ** index;
 
-    const rawOrders = baseOrders * demandFactor;
-    const cap = drivers.maxOrdersPerPeriod;
-    const appliedOrders =
-      cap !== null && rawOrders > cap ? cap : rawOrders;
-    const capRatio = rawOrders > 0 ? appliedOrders / rawOrders : 1;
+    const { orders, units } = applyDemand(
+      baseOrders,
+      baseUnits,
+      demandFactor,
+      drivers.maxOrdersPerPeriod,
+    );
+    const aov = applyPricing(baseAov, aovFactor);
+    const revenue = revenueFrom(orders, aov);
+    const unitCost = unitCostAfter(baseUnitCost, costFactor);
+    const cogs = cogsFrom(units, unitCost);
+    const grossMargin = grossMarginFrom(revenue, cogs);
+    const grossMarginPercent = grossMarginPercentFrom(grossMargin, revenue);
 
-    const orders = Math.round(appliedOrders);
-    const units = Math.round(baseUnits * demandFactor * capRatio);
-    const aov = baseAov * aovFactor;
-    const revenue = orders * aov;
-    const unitCost = baseUnitCost * costFactor;
-    const cogs = units * unitCost;
-    const grossMargin = revenue - cogs;
-    const grossMarginPercent = revenue > 0 ? (grossMargin / revenue) * 100 : 0;
-
-    customerCount = Math.max(
-      0,
-      Math.round(
-        customerCount * (1 - churnRate / 100) + drivers.newCustomersPerPeriod,
-      ),
+    customerCount = customerCountAfter(
+      customerCount,
+      churnRate,
+      drivers.newCustomersPerPeriod,
     );
 
     const period =
@@ -533,88 +490,88 @@ export function projectSimulation(
   };
 }
 
+/** Driver keys that a scenario intervention parameter can set. */
+const DRIVER_KEYS: readonly (keyof SimulationDrivers)[] = [
+  "demandGrowthPerPeriod",
+  "aovGrowthPerPeriod",
+  "unitCostGrowthPerPeriod",
+  "churnRateDelta",
+  "newCustomersPerPeriod",
+  "stockoutRateDelta",
+  "availabilityDelta",
+  "maxOrdersPerPeriod",
+];
+
+function toFiniteNumber(value: string | number | boolean | null): number | undefined {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string" && value.trim() !== "") {
+    const parsed = Number(value);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return undefined;
+}
+
 /**
- * Run a deterministic sensitivity analysis over each perturbable driver.
+ * Map scenario intervention parameters onto simulation drivers.
  *
- * Each driver is moved down and up by its perturbation magnitude (defaults in
- * DEFAULT_SENSITIVITY_PERTURBATIONS, overridable per driver) while the others
- * stay at their base settings. Outcomes are horizon revenue, horizon gross
- * margin, and average stockout rate, plus dominant-driver rankings.
+ * Deterministic: each known parameter key maps to exactly one driver; unknown
+ * keys are never silently dropped — they are returned in `unresolved` and
+ * surfaced as assumptions. When two interventions set the same key, the last
+ * one wins and the override is recorded in the assumptions.
  */
-export function computeSensitivity(
-  baseline: CoreMetrics,
-  spec: SimulationSpec,
-  perturbations?: Partial<Record<SensitivityDriver, number>>,
-): SensitivityReport {
-  const baseRun = projectSimulation(baseline, spec);
-  const base = {
-    revenue: baseRun.totals.revenue,
-    grossMargin: baseRun.totals.grossMargin,
-    stockoutRate: baseRun.totals.averageStockoutRate,
-  };
+export function driversFromInterventions(
+  interventions: readonly ScenarioIntervention[],
+): { drivers: SimulationDrivers; assumptions: Assumption[]; unresolved: string[] } {
+  const drivers: SimulationDrivers = { ...DEFAULT_SIMULATION_DRIVERS };
+  const assumptions: Assumption[] = [];
+  const unresolved: string[] = [];
 
-  const perturbableDrivers: readonly SensitivityDriver[] = [
-    "demandGrowthPerPeriod",
-    "aovGrowthPerPeriod",
-    "unitCostGrowthPerPeriod",
-    "churnRateDelta",
-    "newCustomersPerPeriod",
-    "stockoutRateDelta",
-    "availabilityDelta",
-  ];
+  for (const intervention of interventions) {
+    for (const [key, rawValue] of Object.entries(intervention.parameters)) {
+      if (!(DRIVER_KEYS as readonly string[]).includes(key)) {
+        unresolved.push(`${intervention.name}:${key}`);
+        continue;
+      }
+      if (key === "maxOrdersPerPeriod") {
+        if (rawValue === null) {
+          drivers.maxOrdersPerPeriod = null;
+        } else {
+          const value = toFiniteNumber(rawValue);
+          if (value === undefined) unresolved.push(`${intervention.name}:${key}`);
+          else drivers.maxOrdersPerPeriod = value;
+        }
+      } else {
+        const value = toFiniteNumber(rawValue);
+        if (value === undefined) {
+          unresolved.push(`${intervention.name}:${key}`);
+        } else {
+          (drivers as unknown as Record<string, unknown>)[key] = value;
+        }
+      }
+    }
+  }
 
-  const results: SensitivityResult[] = [];
-  for (const driver of perturbableDrivers) {
-    const perturbation =
-      perturbations?.[driver] ?? DEFAULT_SENSITIVITY_PERTURBATIONS[driver];
-    const lowRun = projectSimulation(baseline, {
-      ...spec,
-      drivers: {
-        ...spec.drivers,
-        [driver]: spec.drivers[driver] - perturbation,
-      },
-    });
-    const highRun = projectSimulation(baseline, {
-      ...spec,
-      drivers: {
-        ...spec.drivers,
-        [driver]: spec.drivers[driver] + perturbation,
-      },
-    });
-
-    results.push({
-      driver,
-      perturbation,
-      revenue: {
-        low: lowRun.totals.revenue,
-        base: base.revenue,
-        high: highRun.totals.revenue,
-      },
-      grossMargin: {
-        low: lowRun.totals.grossMargin,
-        base: base.grossMargin,
-        high: highRun.totals.grossMargin,
-      },
-      stockoutRate: {
-        low: lowRun.totals.averageStockoutRate,
-        base: base.stockoutRate,
-        high: highRun.totals.averageStockoutRate,
-      },
-      revenueSpread: Math.abs(
-        highRun.totals.revenue - lowRun.totals.revenue,
-      ),
-      grossMarginSpread: Math.abs(
-        highRun.totals.grossMargin - lowRun.totals.grossMargin,
-      ),
+  for (const key of DRIVER_KEYS) {
+    const value = drivers[key];
+    const defaultValue = DEFAULT_SIMULATION_DRIVERS[key];
+    if (value !== defaultValue) {
+      assumptions.push({
+        id: `intervention.${key}`,
+        statement: `Driver ${key} set by intervention mapping.`,
+        informationClass: "assumed",
+        parameter: key,
+        value: value === null ? "uncapped" : value,
+      });
+    }
+  }
+  for (const unresolvedKey of unresolved) {
+    assumptions.push({
+      id: `intervention.unresolved.${unresolvedKey}`,
+      statement: `Parameter "${unresolvedKey}" was not mapped to a simulation driver and was not applied.`,
+      informationClass: "assumed",
+      parameter: unresolvedKey,
     });
   }
 
-  const dominantByRevenue = [...results]
-    .sort((a, b) => b.revenueSpread - a.revenueSpread)
-    .map((r) => r.driver);
-  const dominantByMargin = [...results]
-    .sort((a, b) => b.grossMarginSpread - a.grossMarginSpread)
-    .map((r) => r.driver);
-
-  return { baseline: base, results, dominantByRevenue, dominantByMargin };
+  return { drivers, assumptions, unresolved };
 }
