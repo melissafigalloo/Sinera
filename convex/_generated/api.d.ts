@@ -9,6 +9,7 @@
  */
 
 import type * as analytics_coreMetrics from "../analytics/coreMetrics.js";
+import type * as analytics_investigation from "../analytics/investigation.js";
 import type * as analytics_period from "../analytics/period.js";
 import type * as analytics_signals from "../analytics/signals.js";
 import type * as analytics_state from "../analytics/state.js";
@@ -24,6 +25,7 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   "analytics/coreMetrics": typeof analytics_coreMetrics;
+  "analytics/investigation": typeof analytics_investigation;
   "analytics/period": typeof analytics_period;
   "analytics/signals": typeof analytics_signals;
   "analytics/state": typeof analytics_state;
