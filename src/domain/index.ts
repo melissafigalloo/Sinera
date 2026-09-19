@@ -8,6 +8,7 @@
 export * from "./business.js";
 export * from "./decision.js";
 export * from "./metrics.js";
+export * from "./outcome.js";
 export * from "./scenarios.js";
 export * from "./scenarioValidation.js";
 export * from "./scenarioFeasibility.js";

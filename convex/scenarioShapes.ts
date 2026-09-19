@@ -175,3 +175,44 @@ export const feasibilityShape = v.object({
   feasible: v.boolean(),
   violations: v.array(constraintViolationShape),
 });
+
+export const errorDirectionShape = v.union(
+  v.literal("over"),
+  v.literal("under"),
+  v.literal("on-target"),
+);
+
+/** One metric's prediction error (actual observed vs expected simulated). */
+export const metricErrorShape = v.object({
+  metricKey: v.string(),
+  expectedValue: v.number(),
+  actualValue: v.number(),
+  absoluteError: v.number(),
+  percentError: v.union(v.number(), v.null()),
+  pointsError: v.union(v.number(), v.null()),
+  direction: errorDirectionShape,
+  informationClass: v.literal("inferred"),
+  source: v.string(),
+});
+
+export const outcomePolicyShape = v.object({
+  onTargetPercent: v.number(),
+  onTargetPoints: v.number(),
+  informationClass: v.literal("assumed"),
+});
+
+/** The deterministic prediction error for one outcome. */
+export const predictionErrorShape = v.object({
+  errors: v.array(metricErrorShape),
+  policy: outcomePolicyShape,
+});
+
+/** A per-metric bias estimate (inferred). */
+export const biasShape = v.object({
+  metricKey: v.string(),
+  meanPercentError: v.union(v.number(), v.null()),
+  meanPointsError: v.union(v.number(), v.null()),
+  count: v.number(),
+  direction: v.union(errorDirectionShape, v.null()),
+  informationClass: v.literal("inferred"),
+});

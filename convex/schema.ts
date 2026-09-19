@@ -8,6 +8,10 @@ import {
   totalsShape,
   riskScoreShape,
   feasibilityShape,
+  metricErrorShape,
+  outcomePolicyShape,
+  predictionErrorShape,
+  biasShape,
 } from "./scenarioShapes";
 
 /**
@@ -231,4 +235,41 @@ export default defineSchema({
     .index("by_origin", ["origin"])
     .index("by_confidence", ["confidence"])
     .index("by_scenarioFingerprint", ["scenarioFingerprint"]),
+
+  /**
+   * Outcomes. Append-only records of a decision's actual observed result,
+   * measured once the projected horizon has elapsed in the data. One outcome
+   * per decision (enforced in the mutation). Actual metrics are observed;
+   * prediction errors are inferred. Never fabricated: recording is rejected
+   * when the outcome window is not yet covered by data.
+   */
+  outcomes: defineTable({
+    decisionId: v.id("decisions"),
+    outcomeWindow: v.object({
+      label: v.string(),
+      start: v.number(),
+      end: v.number(),
+    }),
+    actualInformationClass: v.literal("observed"),
+    actualMetrics: metricsShape,
+    outcomeTotals: totalsShape,
+    errorInformationClass: v.literal("inferred"),
+    predictionError: predictionErrorShape,
+    origin: v.string(),
+  }).index("by_decisionId", ["decisionId"]),
+
+  /**
+   * Learning. Append-only per-outcome learning records capturing the
+   * deterministic bias estimate (inferred) and optional free-text lessons
+   * (inferred/recommended, never used in calculations).
+   */
+  learning: defineTable({
+    outcomeId: v.id("outcomes"),
+    decisionId: v.id("decisions"),
+    informationClass: v.literal("inferred"),
+    bias: v.array(biasShape),
+    lessons: v.array(v.string()),
+  })
+    .index("by_decisionId", ["decisionId"])
+    .index("by_outcomeId", ["outcomeId"]),
 });

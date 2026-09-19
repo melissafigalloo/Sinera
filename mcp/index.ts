@@ -642,6 +642,126 @@ type ListDecisionsArgs = {
   scenarioFingerprint?: string;
 };
 
+/* ------------------------------------------------------------------ */
+/* Outcome + learning schemas                                          */
+/* ------------------------------------------------------------------ */
+
+const outcomeWindowSchema = z.object({
+  label: z.string(),
+  start: z.number(),
+  end: z.number(),
+});
+
+const metricErrorSchema = z.object({
+  metricKey: z.string(),
+  expectedValue: z.number(),
+  actualValue: z.number(),
+  absoluteError: z.number(),
+  percentError: z.number().nullable(),
+  pointsError: z.number().nullable(),
+  direction: z.enum(["over", "under", "on-target"]),
+  informationClass: z.literal("inferred"),
+  source: z.string(),
+});
+
+const outcomePolicySchema = z.object({
+  onTargetPercent: z.number(),
+  onTargetPoints: z.number(),
+  informationClass: z.literal("assumed"),
+});
+
+const predictionErrorSchema = z.object({
+  errors: z.array(metricErrorSchema),
+  policy: outcomePolicySchema,
+});
+
+/** Observed outcome totals (mirrors the simulated totals shape). */
+const outcomeTotalsSchema = simulationTotalsSchema;
+
+const outcomeRecordSchema = z.object({
+  decisionId: z.string(),
+  outcomeWindow: outcomeWindowSchema,
+  actualInformationClass: z.literal("observed"),
+  actualMetrics: simulatedMetricsSchema,
+  outcomeTotals: outcomeTotalsSchema,
+  errorInformationClass: z.literal("inferred"),
+  predictionError: predictionErrorSchema,
+  origin: z.string(),
+});
+
+const biasSchema = z.object({
+  metricKey: z.string(),
+  meanPercentError: z.number().nullable(),
+  meanPointsError: z.number().nullable(),
+  count: z.number(),
+  direction: z.enum(["over", "under", "on-target"]).nullable(),
+  informationClass: z.literal("inferred"),
+});
+
+const learningRecordSchema = z.object({
+  outcomeId: z.string(),
+  decisionId: z.string(),
+  informationClass: z.literal("inferred"),
+  bias: z.array(biasSchema),
+  lessons: z.array(z.string()),
+  createdAt: z.number(),
+});
+
+const calibrationSummarySchema = z.object({
+  totalOutcomes: z.number(),
+  byMetric: z.record(z.string(), biasSchema),
+  summary: z.string(),
+  informationClass: z.literal("inferred"),
+});
+
+const outcomeWithLearningSchema = z.object({
+  outcome: outcomeRecordSchema,
+  learning: learningRecordSchema,
+});
+
+const measureOutcomeResultSchema = z.union([
+  z.object({
+    status: z.literal("pending"),
+    reason: z.string(),
+  }),
+  z.object({
+    status: z.literal("available"),
+    outcome: outcomeRecordSchema,
+  }),
+]);
+
+const outcomePaginationResultSchema = z.object({
+  page: z.array(outcomeRecordSchema),
+  isDone: z.boolean(),
+  continueCursor: z.string().nullable(),
+  splitCursor: z.string().nullable().optional(),
+  pageStatus: z.string().nullable().optional(),
+});
+
+type OutcomeRecord = z.infer<typeof outcomeRecordSchema>;
+type LearningRecord = z.infer<typeof learningRecordSchema>;
+type MeasureOutcomeResult = z.infer<typeof measureOutcomeResultSchema>;
+type CalibrationSummary = z.infer<typeof calibrationSummarySchema>;
+
+/** Arguments accepted by the record_outcome tool. */
+type RecordOutcomeArgs = {
+  decisionId: string;
+  origin: string;
+  lessons?: string[];
+};
+
+/** Arguments accepted by the list_outcomes tool. */
+type ListOutcomesArgs = {
+  paginationOpts: {
+    numItems: number;
+    cursor: string | null;
+    endCursor?: string;
+    maximumRowsRead?: number;
+    maximumBytesRead?: number;
+    id?: string;
+  };
+};
+
 /**
  * Typed reference to the deployed read-only Convex query. The reference is a
  * plain function name string, so the MCP server is decoupled from the local
@@ -710,6 +830,41 @@ const listDecisionsRef = makeFunctionReference<
   ListDecisionsArgs,
   z.infer<typeof paginationResultSchema>
 >("decisions:listDecisions");
+
+/**
+ * Typed references to the deployed outcome and learning functions.
+ * recordOutcome is a mutation (the only writer for outcome records); the rest
+ * are read-only.
+ */
+const measureOutcomeRef = makeFunctionReference<
+  "query",
+  { decisionId: string },
+  MeasureOutcomeResult
+>("outcomes:measureOutcome");
+
+const recordOutcomeRef = makeFunctionReference<
+  "mutation",
+  RecordOutcomeArgs,
+  z.infer<typeof outcomeWithLearningSchema>
+>("outcomes:recordOutcome");
+
+const getOutcomeRef = makeFunctionReference<
+  "query",
+  { decisionId: string },
+  z.infer<typeof outcomeWithLearningSchema> | null
+>("outcomes:getOutcome");
+
+const listOutcomesRef = makeFunctionReference<
+  "query",
+  ListOutcomesArgs,
+  z.infer<typeof outcomePaginationResultSchema>
+>("outcomes:listOutcomes");
+
+const calibrationSummaryRef = makeFunctionReference<
+  "query",
+  Record<string, never>,
+  CalibrationSummary
+>("outcomes:calibrationSummary");
 
 const convexUrl = process.env.CONVEX_URL ?? process.env.NEXT_PUBLIC_CONVEX_URL;
 
@@ -823,6 +978,30 @@ function formatDecisionList(result: z.infer<typeof paginationResultSchema>): str
   for (const decision of result.page) {
     lines.push(
       `- ${decision._id} | ${decision.decision} | ${decision.confidence} | ${decision.origin} | ${decision.expectedMetrics.baselinePeriodLabel}`,
+    );
+  }
+  return lines.join("\n");
+}
+
+function formatOutcome(outcome: OutcomeRecord): string {
+  const lines = [
+    `Outcome for decision ${outcome.decisionId} (${outcome.outcomeWindow.label})`,
+    `Actual revenue: ${round2(outcome.outcomeTotals.revenue)} | orders: ${outcome.outcomeTotals.orders} | units: ${outcome.outcomeTotals.unitsSold} (${outcome.actualInformationClass})`,
+    `Gross margin: ${round2(outcome.outcomeTotals.grossMargin)} (${round2(outcome.outcomeTotals.grossMarginPercent)}%)`,
+  ];
+  for (const error of outcome.predictionError.errors) {
+    lines.push(
+      `- ${error.metricKey}: expected ${round2(error.expectedValue)} vs actual ${round2(error.actualValue)} (${error.direction}, ${error.informationClass})`,
+    );
+  }
+  return lines.join("\n");
+}
+
+function formatCalibration(summary: CalibrationSummary): string {
+  const lines = [summary.summary];
+  for (const [key, bias] of Object.entries(summary.byMetric)) {
+    lines.push(
+      `- ${key}: ${bias.direction ?? "on-target"} (n=${bias.count}, mean ${bias.meanPercentError ?? bias.meanPointsError} ${bias.meanPercentError !== null ? "%" : "pts"})`,
     );
   }
   return lines.join("\n");
@@ -1402,6 +1581,282 @@ serveStdio(() => {
             {
               type: "text",
               text: `SINERA MCP: failed to list decisions: ${
+                error instanceof Error ? error.message : String(error)
+              }`,
+            },
+          ],
+          isError: true,
+        };
+      } finally {
+        await client.close();
+      }
+    },
+  );
+
+  server.registerTool(
+    "measure_outcome",
+    {
+      title: "Measure a SINERA Decision Outcome",
+      description:
+        "Measures a decision's actual observed outcome once its projected horizon has elapsed " +
+        "in the data. Resolves the outcome window from the decision's baseline and horizon, " +
+        "fetches the observed actuals from the analytics layer, and computes a deterministic " +
+        "prediction error (actual observed vs expected simulated). Returns status 'pending' " +
+        "with a reason when the window is not yet covered by data — observed values are never " +
+        "fabricated. Read-only.",
+      inputSchema: z.object({
+        decisionId: z.string().describe("Id of the decision to measure."),
+      }),
+      outputSchema: measureOutcomeResultSchema,
+      annotations: { readOnlyHint: true },
+    },
+    async (input) => {
+      if (convexUrl === undefined) {
+        return {
+          content: [{ type: "text", text: "SINERA MCP: CONVEX_URL is not configured." }],
+          isError: true,
+        };
+      }
+      const client = new ConvexClient(convexUrl);
+      try {
+        const result = await client.query(measureOutcomeRef, {
+          decisionId: input.decisionId,
+        });
+        const text =
+          result.status === "pending"
+            ? `Outcome pending: ${result.reason}`
+            : formatOutcome(result.outcome);
+        return { content: [{ type: "text", text }], structuredContent: result };
+      } catch (error) {
+        return {
+          content: [
+            {
+              type: "text",
+              text: `SINERA MCP: failed to measure outcome: ${
+                error instanceof Error ? error.message : String(error)
+              }`,
+            },
+          ],
+          isError: true,
+        };
+      } finally {
+        await client.close();
+      }
+    },
+  );
+
+  server.registerTool(
+    "record_outcome",
+    {
+      title: "Record a SINERA Decision Outcome",
+      description:
+        "Persists a decision's actual observed outcome and its inferred prediction error, plus " +
+        "a per-outcome learning record (deterministic bias estimate and optional free-text " +
+        "lessons). Rejects outcomes for decisions whose horizon has not yet elapsed in the data " +
+        "(never fabricated) and rejects duplicate outcomes per decision (append-only audit). " +
+        "The decision audit trail is never modified. This is the only write path for outcome " +
+        "records.",
+      inputSchema: z.object({
+        decisionId: z.string().describe("Id of the decision to record the outcome for."),
+        origin: z.string().describe("Provenance of the outcome record."),
+        lessons: z.array(z.string()).optional().describe("Optional free-text lessons (inferred/recommended); never used in calculations."),
+      }),
+      outputSchema: outcomeWithLearningSchema,
+      annotations: { readOnlyHint: false },
+    },
+    async (input) => {
+      if (convexUrl === undefined) {
+        return {
+          content: [{ type: "text", text: "SINERA MCP: CONVEX_URL is not configured." }],
+          isError: true,
+        };
+      }
+      const client = new ConvexClient(convexUrl);
+      try {
+        const queryArgs: RecordOutcomeArgs = {
+          decisionId: input.decisionId,
+          origin: input.origin,
+        };
+        if (input.lessons !== undefined) queryArgs.lessons = input.lessons;
+
+        const result = await client.mutation(recordOutcomeRef, queryArgs);
+        return {
+          content: [
+            {
+              type: "text",
+              text:
+                formatOutcome(result.outcome) +
+                `\nLearning: ${result.learning.bias.length} bias estimate(s), ${result.learning.lessons.length} lesson(s)`,
+            },
+          ],
+          structuredContent: result,
+        };
+      } catch (error) {
+        return {
+          content: [
+            {
+              type: "text",
+              text: `SINERA MCP: failed to record outcome: ${
+                error instanceof Error ? error.message : String(error)
+              }`,
+            },
+          ],
+          isError: true,
+        };
+      } finally {
+        await client.close();
+      }
+    },
+  );
+
+  server.registerTool(
+    "get_outcome",
+    {
+      title: "Get a SINERA Decision Outcome",
+      description:
+        "Returns a decision's stored outcome and learning record, or null when none has been " +
+        "recorded. Read-only.",
+      inputSchema: z.object({
+        decisionId: z.string().describe("Id of the decision."),
+      }),
+      outputSchema: outcomeWithLearningSchema.nullable(),
+      annotations: { readOnlyHint: true },
+    },
+    async (input) => {
+      if (convexUrl === undefined) {
+        return {
+          content: [{ type: "text", text: "SINERA MCP: CONVEX_URL is not configured." }],
+          isError: true,
+        };
+      }
+      const client = new ConvexClient(convexUrl);
+      try {
+        const result = await client.query(getOutcomeRef, {
+          decisionId: input.decisionId,
+        });
+        const text =
+          result === null
+            ? `SINERA MCP: no outcome recorded for decision ${input.decisionId}.`
+            : formatOutcome(result.outcome);
+        return { content: [{ type: "text", text }], structuredContent: result };
+      } catch (error) {
+        return {
+          content: [
+            {
+              type: "text",
+              text: `SINERA MCP: failed to get outcome: ${
+                error instanceof Error ? error.message : String(error)
+              }`,
+            },
+          ],
+          isError: true,
+        };
+      } finally {
+        await client.close();
+      }
+    },
+  );
+
+  server.registerTool(
+    "list_outcomes",
+    {
+      title: "List SINERA Outcomes",
+      description:
+        "Returns the recorded outcome history, newest first, with pagination. Read-only.",
+      inputSchema: z.object({
+        paginationOpts: z.object({
+          numItems: z.number().int().nonnegative(),
+          cursor: z.string().nullable(),
+          endCursor: z.string().optional(),
+          maximumRowsRead: z.number().int().optional(),
+          maximumBytesRead: z.number().int().optional(),
+          id: z.string().optional(),
+        }),
+      }),
+      outputSchema: outcomePaginationResultSchema,
+      annotations: { readOnlyHint: true },
+    },
+    async (input) => {
+      if (convexUrl === undefined) {
+        return {
+          content: [{ type: "text", text: "SINERA MCP: CONVEX_URL is not configured." }],
+          isError: true,
+        };
+      }
+      const client = new ConvexClient(convexUrl);
+      try {
+        const queryArgs: ListOutcomesArgs = {
+          paginationOpts: {
+            numItems: input.paginationOpts.numItems,
+            cursor: input.paginationOpts.cursor,
+          },
+        };
+        if (input.paginationOpts.endCursor !== undefined) queryArgs.paginationOpts.endCursor = input.paginationOpts.endCursor;
+        if (input.paginationOpts.maximumRowsRead !== undefined) queryArgs.paginationOpts.maximumRowsRead = input.paginationOpts.maximumRowsRead;
+        if (input.paginationOpts.maximumBytesRead !== undefined) queryArgs.paginationOpts.maximumBytesRead = input.paginationOpts.maximumBytesRead;
+        if (input.paginationOpts.id !== undefined) queryArgs.paginationOpts.id = input.paginationOpts.id;
+
+        const result = await client.query(listOutcomesRef, queryArgs);
+        const lines = [
+          `Outcomes (${result.page.length} record(s)${result.isDone ? "" : ", more available"}):`,
+          ...result.page.map((outcome) =>
+            `- ${outcome.decisionId} | ${outcome.outcomeWindow.label} | revenue ${round2(outcome.outcomeTotals.revenue)}`,
+          ),
+        ];
+        return {
+          content: [{ type: "text", text: lines.join("\n") }],
+          structuredContent: result,
+        };
+      } catch (error) {
+        return {
+          content: [
+            {
+              type: "text",
+              text: `SINERA MCP: failed to list outcomes: ${
+                error instanceof Error ? error.message : String(error)
+              }`,
+            },
+          ],
+          isError: true,
+        };
+      } finally {
+        await client.close();
+      }
+    },
+  );
+
+  server.registerTool(
+    "calibration_summary",
+    {
+      title: "SINERA Calibration Summary",
+      description:
+        "Aggregates the recorded learning records into a deterministic calibration summary: " +
+        "per-metric mean prediction error across outcomes and dominant bias direction. Computed " +
+        "on demand; inferred. Read-only.",
+      inputSchema: z.object({}),
+      outputSchema: calibrationSummarySchema,
+      annotations: { readOnlyHint: true },
+    },
+    async () => {
+      if (convexUrl === undefined) {
+        return {
+          content: [{ type: "text", text: "SINERA MCP: CONVEX_URL is not configured." }],
+          isError: true,
+        };
+      }
+      const client = new ConvexClient(convexUrl);
+      try {
+        const summary = await client.query(calibrationSummaryRef, {});
+        return {
+          content: [{ type: "text", text: formatCalibration(summary) }],
+          structuredContent: summary,
+        };
+      } catch (error) {
+        return {
+          content: [
+            {
+              type: "text",
+              text: `SINERA MCP: failed to compute calibration summary: ${
                 error instanceof Error ? error.message : String(error)
               }`,
             },

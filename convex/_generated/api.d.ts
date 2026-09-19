@@ -15,6 +15,7 @@ import type * as analytics_signals from "../analytics/signals.js";
 import type * as analytics_state from "../analytics/state.js";
 import type * as decisions from "../decisions.js";
 import type * as health from "../health.js";
+import type * as outcomes from "../outcomes.js";
 import type * as scenarioShapes from "../scenarioShapes.js";
 import type * as scenarios from "../scenarios.js";
 import type * as seed from "../seed.js";
@@ -35,6 +36,7 @@ declare const fullApi: ApiFromModules<{
   "analytics/state": typeof analytics_state;
   decisions: typeof decisions;
   health: typeof health;
+  outcomes: typeof outcomes;
   scenarioShapes: typeof scenarioShapes;
   scenarios: typeof scenarios;
   seed: typeof seed;
