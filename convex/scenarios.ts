@@ -21,6 +21,10 @@ import {
   customerSegment as customerSegmentValidator,
   region as regionValidator,
 } from "./schema";
+import {
+  scenarioShape,
+  sensitivityModeShape,
+} from "./scenarioShapes";
 import { loadBaseline } from "./simulation/baseline";
 import { METRIC_KEYS } from "../src/domain/signals.js";
 import { validateScenario } from "../src/domain/scenarioValidation.js";
@@ -47,109 +51,8 @@ import {
 import type { Scenario } from "../src/domain/scenarios.js";
 import type { MetricKey } from "../src/domain/metrics.js";
 
-const timeUnitValidator = v.union(
-  v.literal("days"),
-  v.literal("weeks"),
-  v.literal("months"),
-  v.literal("quarters"),
-  v.literal("years"),
-);
-
-const informationClassValidator = v.union(
-  v.literal("observed"),
-  v.literal("inferred"),
-  v.literal("assumed"),
-  v.literal("simulated"),
-  v.literal("recommended"),
-);
-
-const severityValidator = v.union(
-  v.literal("low"),
-  v.literal("medium"),
-  v.literal("high"),
-);
-
-const horizonValidator = v.object({
-  value: v.number(),
-  unit: timeUnitValidator,
-});
-
-const assumptionValidator = v.object({
-  id: v.string(),
-  statement: v.string(),
-  informationClass: informationClassValidator,
-  parameter: v.optional(v.string()),
-  value: v.optional(v.union(v.string(), v.number())),
-});
-
-const constraintValidator = v.object({
-  kind: v.union(
-    v.literal("capacity"),
-    v.literal("budget"),
-    v.literal("time"),
-    v.literal("policy"),
-    v.literal("supply"),
-    v.literal("other"),
-  ),
-  description: v.string(),
-  bound: v.optional(v.number()),
-  metricKey: v.optional(v.string()),
-  parameter: v.optional(v.string()),
-});
-
-const interventionValidator = v.object({
-  name: v.string(),
-  description: v.string(),
-  parameters: v.record(
-    v.string(),
-    v.union(v.string(), v.number(), v.boolean(), v.null()),
-  ),
-  informationClass: informationClassValidator,
-});
-
-const targetValidator = v.object({
-  metricKey: v.string(),
-  value: v.number(),
-  unit: v.string(),
-  period: v.string(),
-  informationClass: informationClassValidator,
-});
-
-const riskValidator = v.object({
-  id: v.string(),
-  description: v.string(),
-  metricKey: v.string(),
-  likelihood: severityValidator,
-  impact: severityValidator,
-  sensitivity: severityValidator,
-});
-
-const scenarioBaselineValidator = v.object({
-  description: v.string(),
-});
-
-const scenarioValidator = v.object({
-  name: v.string(),
-  baseline: scenarioBaselineValidator,
-  interventions: v.array(interventionValidator),
-  targets: v.array(targetValidator),
-  timeHorizon: horizonValidator,
-  assumptions: v.array(assumptionValidator),
-  constraints: v.array(constraintValidator),
-  successMetrics: v.array(v.string()),
-  riskMetrics: v.array(v.string()),
-  risks: v.array(riskValidator),
-  validity: v.string(),
-});
-
-const sensitivityModeValidator = v.union(
-  v.literal("off"),
-  v.literal("top"),
-  v.literal("full"),
-);
-
 /** Build the domain Scenario from validated query input. */
-function toDomainScenario(input: {
+export function toDomainScenario(input: {
   name: string;
   baseline: { description: string };
   interventions: unknown[];
@@ -199,8 +102,8 @@ function resolveSensitivity(
  */
 export const simulateScenario = query({
   args: {
-    scenario: scenarioValidator,
-    sensitivityMode: v.optional(sensitivityModeValidator),
+    scenario: scenarioShape,
+    sensitivityMode: v.optional(sensitivityModeShape),
     periodStart: v.optional(v.number()),
     periodEnd: v.optional(v.number()),
     region: v.optional(regionValidator),
@@ -262,9 +165,9 @@ export const simulateScenario = query({
  */
 export const compareScenariosQuery = query({
   args: {
-    scenarios: v.array(scenarioValidator),
+    scenarios: v.array(scenarioShape),
     orderingMetricKey: v.optional(v.string()),
-    sensitivityMode: v.optional(sensitivityModeValidator),
+    sensitivityMode: v.optional(sensitivityModeShape),
     periodStart: v.optional(v.number()),
     periodEnd: v.optional(v.number()),
     region: v.optional(regionValidator),

@@ -27,11 +27,13 @@ export interface BaselineScope {
   segment?: CustomerSegment;
 }
 
-/** The observed baseline metrics plus the end of its period. */
+/** The observed baseline metrics plus its resolved period bounds. */
 export interface ObservedBaseline {
   metrics: CoreMetrics;
   /** Epoch-ms end of the observed baseline period; null when no data. */
   periodEnd: number | null;
+  /** Epoch-ms start of the observed baseline period; null when no data. */
+  periodStart: number | null;
   /** Human-readable label of the baseline period, e.g. "2026-10". */
   periodLabel: string;
 }
@@ -76,6 +78,7 @@ export async function loadBaseline(
   return {
     metrics: baseline.metrics,
     periodEnd: baseline.periodEnd,
+    periodStart: baseline.periodStart,
     periodLabel: baseline.period,
   };
 }

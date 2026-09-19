@@ -1,5 +1,14 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
+import {
+  scenarioShape,
+  assumptionShape,
+  riskShape,
+  metricsShape,
+  totalsShape,
+  riskScoreShape,
+  feasibilityShape,
+} from "./scenarioShapes";
 
 /**
  * Business dimension validators, aligned with the SINERA domain model in
@@ -179,4 +188,47 @@ export default defineSchema({
   })
     .index("by_channel", ["channel"])
     .index("by_targetSegment", ["targetSegment"]),
+
+  /**
+   * Decisions. Append-only audit trail of business decisions made with
+   * reference to a scenario. Records are immutable: no update or delete
+   * functions are exposed. The scenario is embedded in full (self-contained
+   * and reproducible) and expected metrics are computed deterministically at
+   * record time — never supplied by the caller. Amendments are new records
+   * linked via amendsDecisionId.
+   */
+  decisions: defineTable({
+    decision: v.string(),
+    rationale: v.string(),
+    confidence: v.union(v.literal("low"), v.literal("medium"), v.literal("high")),
+    origin: v.string(),
+    scope: v.object({
+      region: v.union(region, v.null()),
+      channel: v.union(channel, v.null()),
+      category: v.union(category, v.null()),
+      segment: v.union(customerSegment, v.null()),
+    }),
+    period: v.object({
+      label: v.string(),
+      periodStart: v.union(v.number(), v.null()),
+      periodEnd: v.union(v.number(), v.null()),
+    }),
+    scenarioFingerprint: v.string(),
+    scenario: scenarioShape,
+    assumptions: v.array(assumptionShape),
+    risks: v.array(riskShape),
+    expectedMetrics: v.object({
+      baselinePeriodLabel: v.string(),
+      baselineInformationClass: v.literal("observed"),
+      baseline: metricsShape,
+      totalsInformationClass: v.literal("simulated"),
+      totals: totalsShape,
+      riskScore: v.union(riskScoreShape, v.null()),
+      feasibility: feasibilityShape,
+    }),
+    amendsDecisionId: v.optional(v.id("decisions")),
+  })
+    .index("by_origin", ["origin"])
+    .index("by_confidence", ["confidence"])
+    .index("by_scenarioFingerprint", ["scenarioFingerprint"]),
 });

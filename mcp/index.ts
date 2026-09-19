@@ -550,6 +550,98 @@ type CompareScenariosArgs = {
   segment?: Segment;
 };
 
+/* ------------------------------------------------------------------ */
+/* Decision schemas                                                    */
+/* ------------------------------------------------------------------ */
+
+const confidenceSchema = z.enum(["low", "medium", "high"]);
+
+const decisionExpectedMetricsSchema = z.object({
+  baselinePeriodLabel: z.string(),
+  baselineInformationClass: z.literal("observed"),
+  baseline: simulatedMetricsSchema,
+  totalsInformationClass: z.literal("simulated"),
+  totals: simulationTotalsSchema,
+  riskScore: riskScoreSchema.nullable(),
+  feasibility: feasibilityReportSchema,
+});
+
+/** A stored decision record (as returned by the Convex functions). */
+const decisionRecordSchema = z.object({
+  _id: z.string(),
+  _creationTime: z.number(),
+  decision: z.string(),
+  rationale: z.string(),
+  confidence: confidenceSchema,
+  origin: z.string(),
+  scope: z.object({
+    region: z.string().nullable(),
+    channel: z.string().nullable(),
+    category: z.string().nullable(),
+    segment: z.string().nullable(),
+  }),
+  period: z.object({
+    label: z.string(),
+    periodStart: z.number().nullable(),
+    periodEnd: z.number().nullable(),
+  }),
+  scenarioFingerprint: z.string(),
+  scenario: scenarioSchema,
+  assumptions: z.array(assumptionSchema),
+  risks: z.array(scenarioRiskSchema),
+  expectedMetrics: decisionExpectedMetricsSchema,
+  amendsDecisionId: z.string().optional(),
+});
+
+/** Input for recording a decision (no metric values accepted). */
+const decisionInputSchema = z.object({
+  decision: z.string(),
+  rationale: z.string(),
+  confidence: confidenceSchema,
+  origin: z.string(),
+  scenario: scenarioSchema,
+  assumptions: z.array(assumptionSchema),
+  risks: z.array(scenarioRiskSchema),
+  amendsDecisionId: z.string().optional(),
+});
+
+const paginationResultSchema = z.object({
+  page: z.array(decisionRecordSchema),
+  isDone: z.boolean(),
+  continueCursor: z.string().nullable(),
+  splitCursor: z.string().nullable().optional(),
+  pageStatus: z.string().nullable().optional(),
+});
+
+type DecisionInput = z.infer<typeof decisionInputSchema>;
+type DecisionDoc = z.infer<typeof decisionRecordSchema>;
+
+/** Arguments accepted by the record_decision tool. */
+type RecordDecisionArgs = {
+  decision: DecisionInput;
+  periodStart?: number;
+  periodEnd?: number;
+  region?: Region;
+  channel?: Channel;
+  category?: Category;
+  segment?: Segment;
+};
+
+/** Arguments accepted by the list_decisions tool. */
+type ListDecisionsArgs = {
+  paginationOpts: {
+    numItems: number;
+    cursor: string | null;
+    endCursor?: string;
+    maximumRowsRead?: number;
+    maximumBytesRead?: number;
+    id?: string;
+  };
+  origin?: string;
+  confidence?: "low" | "medium" | "high";
+  scenarioFingerprint?: string;
+};
+
 /**
  * Typed reference to the deployed read-only Convex query. The reference is a
  * plain function name string, so the MCP server is decoupled from the local
@@ -596,6 +688,28 @@ const compareScenariosRef = makeFunctionReference<
   CompareScenariosArgs,
   ScenarioComparisonOutput
 >("scenarios:compareScenariosQuery");
+
+/**
+ * Typed references to the deployed decision functions. recordDecision is a
+ * mutation (the only controlled writer); the rest are read-only queries.
+ */
+const recordDecisionRef = makeFunctionReference<
+  "mutation",
+  RecordDecisionArgs,
+  DecisionDoc
+>("decisions:recordDecision");
+
+const getDecisionRef = makeFunctionReference<
+  "query",
+  { decisionId: string },
+  DecisionDoc | null
+>("decisions:getDecision");
+
+const listDecisionsRef = makeFunctionReference<
+  "query",
+  ListDecisionsArgs,
+  z.infer<typeof paginationResultSchema>
+>("decisions:listDecisions");
 
 const convexUrl = process.env.CONVEX_URL ?? process.env.NEXT_PUBLIC_CONVEX_URL;
 
@@ -680,6 +794,35 @@ function formatComparison(report: ScenarioComparisonOutput): string {
         `(${scenario.revenueImpactPercent !== null ? sign + scenario.revenueImpactPercent.toFixed(1) : "n/a"}%), ` +
         `margin ${sign}${round2(scenario.marginImpact)}, risk ${scenario.riskScore ?? "n/a"}, ` +
         `${scenario.feasible ? "feasible" : "INFEASIBLE"}`,
+    );
+  }
+  return lines.join("\n");
+}
+
+function formatDecision(decision: DecisionDoc): string {
+  const totals = decision.expectedMetrics.totals;
+  const lines = [
+    `Decision "${decision.decision}" (${decision.confidence} confidence, ${decision.origin})`,
+    `Rationale: ${decision.rationale}`,
+    `Scenario: ${decision.scenario.name} (fingerprint ${decision.scenarioFingerprint})`,
+    `Baseline ${decision.expectedMetrics.baselinePeriodLabel} (${decision.expectedMetrics.baselineInformationClass})`,
+    `Expected horizon revenue: ${round2(totals.revenue)} | margin: ${round2(totals.grossMargin)} (${round2(totals.grossMarginPercent)}%) (${decision.expectedMetrics.totalsInformationClass})`,
+    `Risk score: ${decision.expectedMetrics.riskScore?.score ?? "n/a"} (${decision.expectedMetrics.riskScore?.informationClass ?? "not computed"})`,
+    `Feasibility: ${decision.expectedMetrics.feasibility.feasible ? "feasible" : "INFEASIBLE"}`,
+  ];
+  if (decision.amendsDecisionId !== undefined) {
+    lines.push(`Amends decision: ${decision.amendsDecisionId}`);
+  }
+  return lines.join("\n");
+}
+
+function formatDecisionList(result: z.infer<typeof paginationResultSchema>): string {
+  const lines = [
+    `Decision history (${result.page.length} record(s)${result.isDone ? "" : ", more available"}):`,
+  ];
+  for (const decision of result.page) {
+    lines.push(
+      `- ${decision._id} | ${decision.decision} | ${decision.confidence} | ${decision.origin} | ${decision.expectedMetrics.baselinePeriodLabel}`,
     );
   }
   return lines.join("\n");
@@ -1067,6 +1210,198 @@ serveStdio(() => {
             {
               type: "text",
               text: `SINERA MCP: failed to compare scenarios: ${
+                error instanceof Error ? error.message : String(error)
+              }`,
+            },
+          ],
+          isError: true,
+        };
+      } finally {
+        await client.close();
+      }
+    },
+  );
+
+  server.registerTool(
+    "record_decision",
+    {
+      title: "Record a SINERA Business Decision",
+      description:
+        "Appends an immutable decision record to the audit trail. The decision is linked to a " +
+        "scenario (embedded in full and fingerprinted). Expected metrics are NEVER accepted from " +
+        "the caller: the observed baseline is resolved from the analytics layer and the projection " +
+        "is recomputed deterministically, so simulated values cannot be fabricated. The stored " +
+        "record preserves information classes (observed baseline, simulated expected outcomes, " +
+        "inferred risk score). Amendments are new records linked via amendsDecisionId. This is the " +
+        "only write path for decision records.",
+      inputSchema: z.object({
+        decision: decisionInputSchema,
+        periodStart: z.number().int().optional().describe("Inclusive start of the baseline reporting period (epoch ms). Defaults to the latest month of data."),
+        periodEnd: z.number().int().optional().describe("Exclusive end of the baseline reporting period (epoch ms)."),
+        region: z.enum(REGIONS).optional().describe("Filter baseline by geographic region."),
+        channel: z.enum(CHANNELS).optional().describe("Filter baseline by sales channel."),
+        category: z.enum(CATEGORIES).optional().describe("Filter baseline by product category."),
+        segment: z.enum(SEGMENTS).optional().describe("Filter baseline by customer segment."),
+      }),
+      outputSchema: decisionRecordSchema,
+      annotations: { readOnlyHint: false },
+    },
+    async (input) => {
+      if (convexUrl === undefined) {
+        return {
+          content: [{ type: "text", text: "SINERA MCP: CONVEX_URL is not configured." }],
+          isError: true,
+        };
+      }
+      const client = new ConvexClient(convexUrl);
+      try {
+        const queryArgs: RecordDecisionArgs = { decision: input.decision };
+        if (input.periodStart !== undefined) queryArgs.periodStart = input.periodStart;
+        if (input.periodEnd !== undefined) queryArgs.periodEnd = input.periodEnd;
+        if (input.region !== undefined) queryArgs.region = input.region;
+        if (input.channel !== undefined) queryArgs.channel = input.channel;
+        if (input.category !== undefined) queryArgs.category = input.category;
+        if (input.segment !== undefined) queryArgs.segment = input.segment;
+
+        const decision = await client.mutation(recordDecisionRef, queryArgs);
+        return {
+          content: [{ type: "text", text: formatDecision(decision) }],
+          structuredContent: decision,
+        };
+      } catch (error) {
+        return {
+          content: [
+            {
+              type: "text",
+              text: `SINERA MCP: failed to record decision: ${
+                error instanceof Error ? error.message : String(error)
+              }`,
+            },
+          ],
+          isError: true,
+        };
+      } finally {
+        await client.close();
+      }
+    },
+  );
+
+  server.registerTool(
+    "get_decision",
+    {
+      title: "Get a SINERA Decision Record",
+      description:
+        "Returns one immutable decision record from the audit trail by its id, including its " +
+        "scenario, rationale, assumptions, risks, confidence, and deterministically computed " +
+        "expected metrics. Read-only.",
+      inputSchema: z.object({
+        decisionId: z.string().describe("Id of the decision record to retrieve."),
+      }),
+      outputSchema: decisionRecordSchema.nullable(),
+      annotations: { readOnlyHint: true },
+    },
+    async (input) => {
+      if (convexUrl === undefined) {
+        return {
+          content: [{ type: "text", text: "SINERA MCP: CONVEX_URL is not configured." }],
+          isError: true,
+        };
+      }
+      const client = new ConvexClient(convexUrl);
+      try {
+        const decision = await client.query(getDecisionRef, {
+          decisionId: input.decisionId,
+        });
+        if (decision === null) {
+          return {
+            content: [
+              {
+                type: "text",
+                text: `SINERA MCP: no decision record found for id ${input.decisionId}.`,
+              },
+            ],
+            structuredContent: decision,
+          };
+        }
+        return {
+          content: [{ type: "text", text: formatDecision(decision) }],
+          structuredContent: decision,
+        };
+      } catch (error) {
+        return {
+          content: [
+            {
+              type: "text",
+              text: `SINERA MCP: failed to get decision: ${
+                error instanceof Error ? error.message : String(error)
+              }`,
+            },
+          ],
+          isError: true,
+        };
+      } finally {
+        await client.close();
+      }
+    },
+  );
+
+  server.registerTool(
+    "list_decisions",
+    {
+      title: "List SINERA Decision History",
+      description:
+        "Returns the decision history, newest first, with pagination and optional filters by " +
+        "origin, confidence, and scenario fingerprint. Read-only.",
+      inputSchema: z.object({
+        paginationOpts: z.object({
+          numItems: z.number().int().nonnegative(),
+          cursor: z.string().nullable(),
+          endCursor: z.string().optional(),
+          maximumRowsRead: z.number().int().optional(),
+          maximumBytesRead: z.number().int().optional(),
+          id: z.string().optional(),
+        }),
+        origin: z.string().optional().describe("Filter by the recording origin."),
+        confidence: z.enum(["low", "medium", "high"]).optional().describe("Filter by confidence."),
+        scenarioFingerprint: z.string().optional().describe("Filter by scenario fingerprint."),
+      }),
+      outputSchema: paginationResultSchema,
+      annotations: { readOnlyHint: true },
+    },
+    async (input) => {
+      if (convexUrl === undefined) {
+        return {
+          content: [{ type: "text", text: "SINERA MCP: CONVEX_URL is not configured." }],
+          isError: true,
+        };
+      }
+      const client = new ConvexClient(convexUrl);
+      try {
+        const queryArgs: ListDecisionsArgs = {
+          paginationOpts: {
+            numItems: input.paginationOpts.numItems,
+            cursor: input.paginationOpts.cursor,
+          },
+        };
+        if (input.paginationOpts.endCursor !== undefined) queryArgs.paginationOpts.endCursor = input.paginationOpts.endCursor;
+        if (input.paginationOpts.maximumRowsRead !== undefined) queryArgs.paginationOpts.maximumRowsRead = input.paginationOpts.maximumRowsRead;
+        if (input.paginationOpts.maximumBytesRead !== undefined) queryArgs.paginationOpts.maximumBytesRead = input.paginationOpts.maximumBytesRead;
+        if (input.paginationOpts.id !== undefined) queryArgs.paginationOpts.id = input.paginationOpts.id;
+        if (input.origin !== undefined) queryArgs.origin = input.origin;
+        if (input.confidence !== undefined) queryArgs.confidence = input.confidence;
+        if (input.scenarioFingerprint !== undefined) queryArgs.scenarioFingerprint = input.scenarioFingerprint;
+
+        const result = await client.query(listDecisionsRef, queryArgs);
+        return {
+          content: [{ type: "text", text: formatDecisionList(result) }],
+          structuredContent: result,
+        };
+      } catch (error) {
+        return {
+          content: [
+            {
+              type: "text",
+              text: `SINERA MCP: failed to list decisions: ${
                 error instanceof Error ? error.message : String(error)
               }`,
             },
