@@ -1,0 +1,611 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>SINERA — Arquitectura (Modelo C4)</title>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
+<style>
+  :root {
+    --bg: #f7f8fa;
+    --card: #ffffff;
+    --border: #e2e8f0;
+    --text: #1f2937;
+    --muted: #64748b;
+    --accent: #1168bd;
+    --code: #0b1220;
+    --chip-border: #cbd5e1;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.6;
+  }
+  header {
+    background: linear-gradient(120deg, #0b1220 0%, #1168bd 100%);
+    color: #fff;
+    padding: 40px 24px 32px;
+  }
+  header .wrap { max-width: 1080px; margin: 0 auto; }
+  header h1 { margin: 0 0 8px; font-size: 1.9rem; }
+  header p { margin: 0; opacity: .9; max-width: 820px; }
+  nav {
+    position: sticky; top: 0; z-index: 20;
+    background: #0b1220; color: #fff;
+    padding: 10px 24px;
+    display: flex; gap: 6px; flex-wrap: wrap;
+    box-shadow: 0 2px 8px rgba(0,0,0,.25);
+  }
+  nav a {
+    color: #cbd5e1; text-decoration: none;
+    font-size: .85rem; padding: 4px 10px;
+    border-radius: 999px; border: 1px solid transparent;
+  }
+  nav a:hover { color: #fff; border-color: #334155; background: rgba(255,255,255,.06); }
+  main { max-width: 1080px; margin: 0 auto; padding: 24px; }
+  section { margin: 40px 0; }
+  h2 { font-size: 1.5rem; border-bottom: 2px solid var(--accent); padding-bottom: 6px; margin-top: 0; }
+  h3 { font-size: 1.15rem; margin: 28px 0 10px; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 20px 20px 8px;
+    margin: 16px 0;
+    box-shadow: 0 1px 3px rgba(0,0,0,.05);
+  }
+  .card h3 { margin-top: 0; }
+  .mermaid { background: #fff; border-radius: 8px; overflow-x: auto; }
+  .caption { color: var(--muted); font-size: .9rem; margin: 8px 2px 0; }
+  code, .tag {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: .85em;
+    background: #eef2f7;
+    border: 1px solid var(--chip-border);
+    border-radius: 4px;
+    padding: 1px 6px;
+    color: var(--code);
+  }
+  .tag { display: inline-block; margin: 2px 2px 2px 0; }
+  .legend { display: flex; flex-wrap: wrap; gap: 10px; }
+  .legend span {
+    display: inline-flex; align-items: center; gap: 6px;
+    border: 1px solid var(--chip-border);
+    border-radius: 6px; padding: 4px 10px; font-size: .85rem;
+    background: #fff;
+  }
+  .swatch { width: 16px; height: 16px; border-radius: 4px; border: 1px solid rgba(0,0,0,.15); }
+  .note {
+    border-left: 4px solid #d97706;
+    background: #fffbeb;
+    padding: 12px 16px;
+    border-radius: 0 8px 8px 0;
+    font-size: .92rem;
+    margin: 16px 0;
+  }
+  .note strong { color: #92400e; }
+  table { border-collapse: collapse; width: 100%; font-size: .9rem; margin: 12px 0; background:#fff; }
+  th, td { border: 1px solid var(--border); padding: 8px 10px; text-align: left; vertical-align: top; }
+  th { background: #f1f5f9; }
+  ul { margin: 8px 0; padding-left: 22px; }
+  footer { text-align: center; color: var(--muted); font-size: .85rem; padding: 32px 24px; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap">
+    <h1>SINERA — Arquitectura de Software</h1>
+    <p>Documentación visual de la <strong>plataforma de Inteligencia de Escenarios de Negocio</strong> usando el
+    <strong>Modelo C4</strong>: nivel 1 (Contexto), nivel 2 (Contenedores), nivel 3 (Componentes) y
+    diagramas de secuencia de los flujos principales.</p>
+  </div>
+</header>
+
+<nav>
+  <a href="#c1">C1 · Contexto</a>
+  <a href="#c2">C2 · Contenedores</a>
+  <a href="#c3">C3 · Componentes</a>
+  <a href="#seq">Diagramas de secuencia</a>
+  <a href="#leyenda">Leyenda</a>
+  <a href="#glosario">Glosario</a>
+</nav>
+
+<main>
+
+<div class="note">
+  <strong>Estado actual (2026):</strong> el backend Convex (<code>convex/</code>) y el dominio puro (<code>src/domain/</code>)
+  están totalmente implementados y testeado. El frontend <code>app/</code> es una <em>cáscara visual</em> alimentada con
+  datos mock (<code>app/components/mock.ts</code>): la única conexión viva es la consulta de salud <code>health.check</code>
+  en el <code>StatusIndicator</code>. Los consumidores reales de la API son <strong>agentes de IA</strong> vía el servidor MCP.
+</div>
+
+<!-- ===================== C1 ===================== -->
+<section id="c1">
+  <h2>Nivel 1 — Diagrama de Contexto del Sistema</h2>
+  <p>Define el <strong>SINERA</strong> como sistema completo y sus relaciones con los actores y sistemas externos.
+  Es la vista para <em>todos</em>, incluida gente no técnica.</p>
+
+  <div class="card">
+    <h3>Sistema: SINERA — AI Business Scenario Intelligence Platform</h3>
+    <div class="mermaid">
+flowchart TB
+    U1(["Usuarios de negocio\nEjecutivos y analistas"])
+    U2(["AI Agents\nSeñales · Investigación"])
+    SYS["SINERA\nPlataforma de Inteligencia de Escenarios"]
+    CC["Convex Cloud\nBackend + base de datos gestionada"]
+
+    U1 -->|"Explora KPIs, señales, escenarios y decisiones"| SYS
+    U2 -->|"Protocolo MCP · 13 tools"| SYS
+    SYS -->|"HTTPS · queries / mutations"| CC
+
+    classDef person fill:#9ca3af,stroke:#6b7280,color:#fff
+    classDef system fill:#1168bd,stroke:#0b4884,color:#fff
+    class U1,U2 person
+    class SYS,CC system
+    </div>
+    <p class="caption">C1 · Contexto. SINERA sirve a dos tipos de usuarios: humanos a través del dashboard web y
+    agentes de IA a través del servidor MCP, que a su vez orquesta el backend en Convex Cloud.</p>
+  </div>
+</section>
+
+<!-- ===================== C2 ===================== -->
+<section id="c2">
+  <h2>Nivel 2 — Diagrama de Contenedores</h2>
+  <p>Descompone SINERA en <strong>contenedores</strong> ejecutables (apps, servicios, bases de datos).
+  Es la vista para técnicos que despliegan y operan el sistema.</p>
+
+  <div class="card">
+    <h3>Contenedores</h3>
+    <div class="mermaid">
+flowchart TB
+    U(["Usuario\nNavegador web"])
+    A(["AI Agent\nLLM con tool-use"])
+
+    subgraph WEBAPP["Contenedor: SINERA Web App"]
+        WEB["Next.js 16 + React 19 SPA\nDashboard de negocio (UI)\napp/"]
+    end
+
+    subgraph MCPC["Contenedor: MCP Server"]
+        MCP["Node.js · stdio\nProxy read-mostly · 13 tools\nmcp/index.ts"]
+    end
+
+    subgraph CVX["Contenedor: Convex Backend"]
+        API["API functions\nQueries + mutations (19)\nconvex/"]
+        DOM["Domain Layer\nMódulos TS puros y deterministas\nsrc/domain/"]
+    end
+
+    DB[("Contenedor: Convex Database\n10 tablas")]
+
+    U -->|"HTTPS"| WEB
+    A -->|"MCP · stdio"| MCP
+    MCP -->|"makeFunctionReference\na funciones desplegadas"| API
+    WEB -->|"useQuery / useMutation\n(únicamente health.check hoy)"| API
+    API -->|"importa y delega"| DOM
+    API -->|"lectura/escritura"| DB
+
+    classDef actor fill:#9ca3af,stroke:#6b7280,color:#fff
+    classDef container fill:#438dd5,stroke:#2f6ea3,color:#fff
+    classDef db fill:#f9e79f,stroke:#d4ac0d,color:#1f2937
+    class U,A actor
+    class WEB,MCP,CVX container
+    class DB db
+    </div>
+    <p class="caption">C2 · Contenedores. El backend Convex actúa como orquestador: valida la entrada, lee datos observados
+    y delega toda la lógica de negocio en el <em>domain layer</em> puro. El servidor MCP expone esas funciones a agentes de IA.</p>
+  </div>
+</section>
+
+<!-- ===================== C3 ===================== -->
+<section id="c3">
+  <h2>Nivel 3 — Diagramas de Componentes</h2>
+  <p>Descompone los contenedores principales en <strong>componentes</strong>. Vista para arquitectos y desarrolladores.</p>
+
+  <div class="card">
+    <h3>Componentes del contenedor: Convex Backend</h3>
+    <div class="mermaid">
+flowchart TB
+    DB[("Convex Database\n10 tablas")]
+    DOM["Domain Layer\n(src/domain/)"]
+
+    subgraph CVX["Convex Backend"]
+        subgraph AN["analytics/"]
+            A1["getCoreMetrics\nquery"]
+            A2["getMetricDefinitions\nquery"]
+            A3["getBusinessState\nquery"]
+            A4["getSignals\nquery"]
+            A5["investigateSignal\nquery"]
+        end
+        subgraph SC["scenarios/ + simulation/"]
+            S1["simulateScenario\nquery"]
+            S2["compareScenariosQuery\nquery"]
+            S3["runSimulation\nquery"]
+            S4["runSensitivity\nquery"]
+        end
+        subgraph DC["decisions.ts"]
+            D1["recordDecision\nmutation"]
+            D2["listDecisions / getDecision\nqueries"]
+        end
+        subgraph OC["outcomes.ts"]
+            O1["measureOutcome\nquery"]
+            O2["recordOutcome\nmutation"]
+            O3["getOutcome / listOutcomes\nqueries"]
+            O4["calibrationSummary\nquery"]
+        end
+        subgraph SH["Infraestructura compartida"]
+            X1["baseline.ts · loadBaseline"]
+            X2["analytics/period.ts"]
+            X3["scenarioShapes.ts · validadores"]
+        end
+    end
+
+    AN --> DB
+    SC --> DB
+    DC --> DB
+    OC --> DB
+    AN --> DOM
+    SC --> DOM
+    DC --> DOM
+    OC --> DOM
+
+    classDef group fill:#eef2f7,stroke:#cbd5e1,color:#475569
+    classDef comp fill:#85c1e9,stroke:#2e86c1,color:#0b1220
+    classDef db fill:#f9e79f,stroke:#d4ac0d,color:#1f2937
+    class AN,SC,DC,OC,SH group
+    class A1,A2,A3,A4,A5,S1,S2,S3,S4,D1,D2,O1,O2,O3,O4,X1,X2,X3 comp
+    class DB db
+    </div>
+    <p class="caption">C3 · Componentes de la API Convex. Cada componente es una función expuesta; la mayoría son
+    consultas <em>read-only</em> y deterministas. Solo <code>recordDecision</code>, <code>recordOutcome</code> y <code>seed</code> escriben.</p>
+  </div>
+
+  <div class="card">
+    <h3>Componentes del contenedor: Domain Layer (lógica pura)</h3>
+    <div class="mermaid">
+flowchart LR
+    subgraph DOM["Domain Layer (src/domain/) · sin dependencias de Convex"]
+        BIZ["business.ts\nDimensiones + entidades"]
+        MET["metrics.ts\nMETRIC_DEFINITIONS · CoreMetrics"]
+        SIG["signals.ts\ndetectSignals"]
+        VAL["scenarios.ts\n+ validation · feasibility · comparison"]
+        DEC["decision.ts\nvalidate · buildDecisionRecord · fingerprint"]
+        OUT["outcome.ts\nwindow · predictionError · bias · calibration"]
+        INV["investigation.ts\nfingerprints · hypotheses"]
+        subgraph SIM["simulation/ (engine de proyección)"]
+            ENG["engine.ts\nprojectSimulation · drivers"]
+            SUB["demand · pricing · revenue\nmargin · inventory · churn"]
+            SEN["sensitivity.ts\nperturbaciones ±"]
+        end
+    end
+
+    MET --> BIZ
+    SIM --> MET
+    VAL --> SIM
+    DEC --> VAL
+    DEC --> SIM
+    OUT --> MET
+    OUT --> VAL
+    INV --> MET
+
+    classDef comp fill:#85c1e9,stroke:#2e86c1,color:#0b1220
+    classDef group fill:#eef2f7,stroke:#cbd5e1,color:#475569
+    class BIZ,MET,SIG,VAL,DEC,OUT,INV,SIM comp
+    class ENG,SUB,SEN comp
+    </div>
+    <p class="caption">C3 · Componentes del dominio. Todo el cálculo de negocio vive aquí, es puro, determinista y testeable.
+    La capa Convex solo orquesta datos; el dominio nunca toca la base de datos.</p>
+  </div>
+
+  <div class="card">
+    <h3>Componentes del contenedor: SINERA Web App</h3>
+    <div class="mermaid">
+flowchart TB
+    subgraph WEB["SINERA Web App (app/)"]
+        P["page.tsx → Dashboard.tsx"]
+        LYT["layout.tsx + ConvexClientProvider"]
+        SI["StatusIndicator\nhealth.check (vivo)"]
+        KPI["KpiCard ×4\nRevenue · Orders · GM · Churn"]
+        TR["TrendChart\nIngresos mensuales"]
+        RP["RegionalPerformance\nIngresos por región"]
+        KS["KeySignalCard\nSeñales detectadas"]
+        SA["ScenarioArena\n4 escenarios + riesgo"]
+        BQ["BusinessQuestions\nPreguntas sugeridas"]
+        QA["QuickActions\nAcciones rápidas"]
+        AS["AssistantPanel\nAsistente IA (estático)"]
+        MOCK["mock.ts\nDatos estáticos"]
+    end
+
+    P --> LYT
+    P --> SI
+    P --> KPI
+    P --> TR
+    P --> RP
+    P --> KS
+    P --> SA
+    P --> BQ
+    P --> QA
+    P --> AS
+    KPI --> MOCK
+    TR --> MOCK
+    RP --> MOCK
+    KS --> MOCK
+    SA --> MOCK
+    BQ --> MOCK
+    QA --> MOCK
+    AS --> MOCK
+
+    classDef comp fill:#85c1e9,stroke:#2e86c1,color:#0b1220
+    classDef mock fill:#ead8f5,stroke:#9b59b6,color:#0b1220
+    class P,LYT,SI,KPI,TR,RP,KS,SA,BQ,QA,AS comp
+    class MOCK mock
+    </div>
+    <p class="caption">C3 · Componentes de la Web App. Panel presentacional: todos los datos proceden de <code>mock.ts</code>;
+    solo el indicador de estado consulta Convex en vivo. La navegación del sidebar y las acciones aún no están cableadas.</p>
+  </div>
+
+  <div class="card">
+    <h3>Componentes del contenedor: Convex Database (tablas y relaciones)</h3>
+    <div class="mermaid">
+flowchart TB
+    subgraph DB["Convex Database"]
+        CUS["customers\nsegment · region · channel · status"]
+        PRD["products\nlistPrice · unitCost"]
+        ORD["orders\ncustomerId · total · status"]
+        OIT["orderItems\norderId · productId · qty · lineTotal"]
+        INV["inventory\nproductId · region · onHand · reorderPoint"]
+        PRC["pricing\nproductId · region · channel · segment"]
+        MKT["marketing\ncampaign · spend · conversions"]
+        DEC["decisions\nAPPEND-ONLY · scenario embebido · fingerprint"]
+        OUT["outcomes\nAPPEND-ONLY · actual vs predicho"]
+        LRN["learning\nAPPEND-ONLY · bias + lessons"]
+    end
+
+    CUS -->|"1:N · by_customerId"| ORD
+    ORD -->|"1:N · by_orderId"| OIT
+    PRD -->|"1:N · by_productId"| OIT
+    PRD -->|"1:N · by_productId_and_region"| INV
+    PRD -->|"1:N · by_productId"| PRC
+    DEC -->|"1:1 · by_decisionId"| OUT
+    OUT -->|"1:1 · by_outcomeId"| LRN
+    DEC -->|"N:1 · amendsDecisionId"| DEC
+
+    classDef tbl fill:#f9e79f,stroke:#d4ac0d,color:#1f2937
+    classDef app fill:#fadbd8,stroke:#c0392b,color:#1f2937
+    class CUS,PRD,ORD,OIT,INV,PRC,MKT tbl
+    class DEC,OUT,LRN app
+    </div>
+    <p class="caption">C3 · Base de datos. Las tablas <code>decisions</code>, <code>outcomes</code> y <code>learning</code>
+    son <em>append-only</em> (registro inmutable y auditable); enmiendas de decisión se modelan como nuevos registros.</p>
+  </div>
+</section>
+
+<!-- ===================== SEQUENCE ===================== -->
+<section id="seq">
+  <h2>Diagramas de secuencia</h2>
+  <p>Flujos temporales de los procesos principales de extremo a extremo.</p>
+
+  <div class="card">
+    <h3>1. Simulación de un escenario</h3>
+    <div class="mermaid">
+sequenceDiagram
+    autonumber
+    participant U as Usuario / Agent
+    participant SC as scenarios.ts<br/>simulateScenario
+    participant BS as simulation/baseline.ts<br/>loadBaseline
+    participant CM as analytics/coreMetrics<br/>getCoreMetrics
+    participant DB as Convex Database
+    participant D as Domain Layer<br/>engine · feasibility · sensitivity
+
+    U->>SC: escenario + scope (región/canal/...)
+    SC->>SC: toDomainScenario + validateScenario
+    SC->>BS: loadBaseline(scope)
+    BS->>CM: getCoreMetrics(periodo base)
+    CM->>DB: lee orders/orderItems/customers/products/inventory
+    DB-->>CM: datos brutos observados
+    CM-->>BS: CoreMetrics (observed)
+    BS-->>SC: baseline observado
+    SC->>D: driversFromInterventions → projectSimulation
+    D-->>SC: SimulationResult
+    SC->>D: assessFeasibility + computeSensitivity + computeRiskScore
+    D-->>SC: riesgo · sensibilidad · viabilidad
+    SC-->>U: ScenarioSimulationReport
+    </div>
+    <p class="caption">La baseline siempre es dato <em>observado</em> de analytics; el caller nunca la inyecta.
+    Los parámetros sin mapear se devuelven en <code>unresolved</code>, nunca se ignoran.</p>
+  </div>
+
+  <div class="card">
+    <h3>2. Registro de una decisión (auditoría inmutable)</h3>
+    <div class="mermaid">
+sequenceDiagram
+    autonumber
+    participant U as Usuario / Agent
+    participant M as decisions.ts<br/>recordDecision (mutation)
+    participant BS as simulation/baseline.ts
+    participant CM as analytics/coreMetrics
+    participant D as Domain Layer
+    participant DB as decisions table
+
+    U->>M: decisión + escenario embebido
+    M->>M: validateDecision (+ verifica amendsDecisionId)
+    M->>BS: loadBaseline()
+    BS->>CM: getCoreMetrics()
+    CM-->>BS: baseline observado
+    BS-->>M: baseline
+    M->>D: drivers → projectSimulation → feasibility → sensitivity → risk
+    M->>M: buildDecisionRecord (fingerprint FNV-1a, inmutable)
+    M->>DB: insert (sin update/delete expuestos)
+    DB-->>M: DecisionDoc
+    M-->>U: DecisionDoc
+    </div>
+    <p class="caption">Los métricas esperadas se <strong>recalculan determinísticamente</strong> en el servidor;
+    nunca se confían en números aportados por el caller.</p>
+  </div>
+
+  <div class="card">
+    <h3>3. Medición y registro de un resultado (outcome + learning)</h3>
+    <div class="mermaid">
+sequenceDiagram
+    autonumber
+    participant U as Usuario / Agent
+    participant O as outcomes.ts<br/>measureOutcome / recordOutcome
+    participant BS as baseline.ts / period.ts
+    participant CM as analytics/coreMetrics
+    participant DB as Convex Database
+    participant D as Domain Layer
+
+    U->>O: decisionId
+    O->>DB: get decision
+    O->>BS: resolveOutcomeWindow(periodEnd + horizon)
+    O->>BS: ¿latestOrderMonth cubre la ventana?
+    alt ventana no cubierta
+        O-->>U: pending (nunca se fabrica)
+    else cubierta
+        O->>CM: getCoreMetrics(ventana + scope)
+        CM->>DB: lee tablas fuente
+        CM-->>O: actualMetrics (observed)
+        O->>D: computePredictionError(expected, actual)
+        D-->>O: predictionError + política de tolerancia
+        O->>DB: insert outcome (duplicado rechazado por by_decisionId)
+        O->>D: computeBias → lessons
+        O->>DB: insert learning (misma transacción)
+        O-->>U: OutcomeDoc + LearningDoc
+    end
+    </div>
+    <p class="caption">Los outcomes nunca se inventan: el registro se rechaza si el horizonte proyectado aún no
+    está cubierto por datos observados.</p>
+  </div>
+
+  <div class="card">
+    <h3>4. Investigación de una señal</h3>
+    <div class="mermaid">
+sequenceDiagram
+    autonumber
+    participant U as Usuario / Agent
+    participant I as analytics/investigation.ts<br/>investigateSignal
+    participant SG as analytics/signals.ts<br/>getSignals
+    participant CM as analytics/coreMetrics
+    participant DB as Convex Database
+    participant D as Domain Layer<br/>investigation.ts
+
+    U->>I: signalMetricKey + scope + periodo
+    I->>SG: getSignals (re-ancla la señal)
+    SG-->>I: señal validada (el caller no inyecta)
+    I->>DB: carga tablas fuente (products, customers, inventory, pricing, orderItems, orders)
+    I->>CM: getCoreMetrics (periodo actual y previo)
+    I->>D: buildDecomposition + slices por dimensión + paquete de evidencia
+    D->>D: detectFingerprints (6 claves) + rankHypotheses
+    D-->>I: InvestigationReport
+    I-->>U: evidencia + hipótesis rankeadas
+    </div>
+    <p class="caption">Fingerprints: price-change, inventory-shortage, churn-cohort, demand-decline, mix-shift y
+    scope-artifact.</p>
+  </div>
+
+  <div class="card">
+    <h3>5. Agente de IA a través del MCP Server</h3>
+    <div class="mermaid">
+sequenceDiagram
+    autonumber
+    participant A as AI Agent (LLM)
+    participant M as MCP Server (stdio)
+    participant C as Convex Backend
+    participant DB as Convex Database
+
+    A->>M: tools/list (descubre capacidades)
+    M-->>A: 13 tools (get_business_state, simulate_scenario, ...)
+    A->>M: tools/call (simulate_scenario)
+    M->>C: runFunction("scenarios:simulateScenario")
+    C->>DB: lee datos base
+    DB-->>C: datos observados
+    C-->>M: resultado estructurado (JSON)
+    M-->>A: resumen de texto + structuredContent
+    </div>
+    <p class="caption">El MCP Server es un <em>proxy read-mostly</em>: nunca toca la base de datos directamente;
+    invoca funciones desplegadas de Convex vía <code>makeFunctionReference</code>.</p>
+  </div>
+</section>
+
+<!-- ===================== LEGEND ===================== -->
+<section id="leyenda">
+  <h2>Leyenda del modelo C4</h2>
+  <div class="card">
+    <div class="legend">
+      <span><span class="swatch" style="background:#9ca3af"></span> Actor / persona</span>
+      <span><span class="swatch" style="background:#1168bd"></span> Sistema de software (C1)</span>
+      <span><span class="swatch" style="background:#438dd5"></span> Contenedor (C2)</span>
+      <span><span class="swatch" style="background:#85c1e9"></span> Componente (C3)</span>
+      <span><span class="swatch" style="background:#f9e79f"></span> Base de datos / tabla</span>
+      <span><span class="swatch" style="background:#fadbd8"></span> Tabla append-only</span>
+      <span><span class="swatch" style="background:#ead8f5"></span> Dato mock</span>
+    </div>
+    <p class="caption">Convención C4: la jerarquía va de sistemas (C1) → contenedores (C2) → componentes (C3) → código (C4).
+    Cada nivel es un <em>zoom</em> sobre el anterior.</p>
+  </div>
+</section>
+
+<!-- ===================== GLOSSARY ===================== -->
+<section id="glosario">
+  <h2>Glosario de arquitectura</h2>
+  <div class="card">
+    <table>
+      <thead>
+        <tr><th>Término</th><th>Qué es</th><th>Dónde</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><code>CoreMetrics</code></td><td>Las 10 métricas canónicas (ingresos, pedidos, AOV, margen bruto, churn, stockout…). Fuente única de verdad de cálculo.</td><td><code>src/domain/metrics.ts</code></td></tr>
+        <tr><td><code>ScenarioSimulationReport</code></td><td>Salida de simulación: baseline + proyección + viabilidad + sensibilidad + riesgo.</td><td><code>convex/scenarios.ts</code></td></tr>
+        <tr><td><code>SimulationDrivers</code></td><td>8 palancas de proyección (crecimiento de demanda, AOV, churn, nuevos clientes…).</td><td><code>src/domain/simulation/engine.ts</code></td></tr>
+        <tr><td><code>scenarioFingerprint</code></td><td>Hash FNV-1a del escenario canonizado; identifica escenarios reproducibles.</td><td><code>src/domain/decision.ts</code></td></tr>
+        <tr><td><code>informationClass</code></td><td>Etiqueta de procedencia del dato: <em>observed</em>, <em>simulated</em> o <em>inferred</em>.</td><td><code>src/domain/metrics.ts</code></td></tr>
+        <tr><td>MCP</td><td>Model Context Protocol: interfaz stdio con 13 tools para agentes de IA.</td><td><code>mcp/index.ts</code></td></tr>
+        <tr><td>Seed</td><td>Dataset determinista (mulberry32) Ene–Oct 2026 con eventos ocultos (subida de precio, rotura de stock, churn…).</td><td><code>convex/seed.ts</code></td></tr>
+      </tbody>
+    </table>
+    <h3>Stack tecnológico</h3>
+    <p>
+      <span class="tag">Next.js 16</span><span class="tag">React 19</span><span class="tag">TypeScript</span>
+      <span class="tag">Convex 1.45</span><span class="tag">Zod</span><span class="tag">MCP SDK 2.0</span>
+      <span class="tag">Vitest + convex-test</span><span class="tag">pnpm 12</span>
+    </p>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  SINERA · Documento de arquitectura generado con el Modelo C4 · 2026
+</footer>
+
+<script>
+  mermaid.initialize({
+    startOnLoad: true,
+    theme: "base",
+    securityLevel: "loose",
+    flowchart: { curve: "basis", padding: 12, htmlLabels: true },
+    sequence: { actorMargin: 48, messageMargin: 28, noteMargin: 12, boxMargin: 8 },
+    themeVariables: {
+      fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+      fontSize: "13px",
+      primaryColor: "#ffffff",
+      primaryTextColor: "#1f2937",
+      primaryBorderColor: "#cbd5e1",
+      lineColor: "#64748b",
+      textColor: "#1f2937",
+      actorBkg: "#ffffff",
+      actorBorder: "#1168bd",
+      actorTextColor: "#1f2937",
+      activationBkgColor: "#dbeafe",
+      activationBorderColor: "#2e86c1",
+      signalColor: "#1168bd",
+      noteBkgColor: "#fffbeb",
+      noteTextColor: "#92400e",
+      noteBorderColor: "#d97706",
+    },
+  });
+</script>
+</body>
+</html>
